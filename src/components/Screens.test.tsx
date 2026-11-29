@@ -5,6 +5,7 @@ import { LIGHT_QR_PALETTE } from '../lib/qr-geometry';
 import type { BudgetSettingsPayload, DecryptedTransaction } from '../types/budget';
 import { CategoryIcon } from './CategoryIcon';
 import { DashboardScreen } from './DashboardScreen';
+import { ExpressiveBackdrop } from './ExpressiveBackdrop';
 import { ExpressiveQrCode } from './ExpressiveQrCode';
 import { QuickAddScreen } from './QuickAddScreen';
 import { SettingsScreen } from './SettingsScreen';
@@ -41,8 +42,21 @@ describe('CategoryIcon', () => {
   });
 });
 
+describe('ExpressiveBackdrop', () => {
+  it('renders card and screen decorative M3 Expressive vector shapes', () => {
+    const cardHtml = renderToStaticMarkup(<ExpressiveBackdrop variant="card" />);
+    expect(cardHtml).toContain('expressive-backdrop-card');
+    expect(cardHtml).toContain('<svg');
+
+    const screenHtml = renderToStaticMarkup(<ExpressiveBackdrop variant="screen" />);
+    expect(screenHtml).toContain('expressive-backdrop-screen');
+    expect(screenHtml).toContain('shape-top');
+    expect(screenHtml).toContain('shape-bottom');
+  });
+});
+
 describe('DashboardScreen', () => {
-  it('renders clean empty state, gear icon, sync indicator, and month header', () => {
+  it('renders clean empty state without daily badge, with gear icon, sync indicator, and backdrop', () => {
     const html = renderToStaticMarkup(
       <DashboardScreen
         transactions={[]}
@@ -58,16 +72,20 @@ describe('DashboardScreen', () => {
     );
 
     expect(html).not.toContain('Семейный бюджет');
+    expect(html).not.toContain('/день');
     expect(html).toContain('Потрачено');
+    expect(html).toContain('Лимит:');
+    expect(html).toContain('Остаток:');
     expect(html).toContain('Пока нет трат');
     expect(html).toContain('Синхронизация');
+    expect(html).toContain('expressive-backdrop-card');
+    expect(html).toContain('expressive-backdrop-screen');
     expect(html).toContain('aria-label="Обновить данные"');
     expect(html).toContain('aria-label="Настройки"');
     expect(html).toContain('data-icon="settings"');
-    expect(html).toContain('/день · ');
   });
 
-  it('uses category label as title when transaction merchant is empty', () => {
+  it('uses category label as title when transaction merchant is empty and renders icon delete button', () => {
     const html = renderToStaticMarkup(
       <DashboardScreen
         transactions={sampleTransactions}
@@ -83,6 +101,7 @@ describe('DashboardScreen', () => {
 
     expect(html).toContain('<span>Продукты</span>');
     expect(html).toContain('Мама');
+    expect(html).toContain('aria-label="Удалить трату"');
   });
 });
 
@@ -107,7 +126,7 @@ describe('QuickAddScreen', () => {
 });
 
 describe('SettingsScreen', () => {
-  it('renders theme segmented control, member delete buttons, and clean device key copy', () => {
+  it('renders theme segmented control, backup section, member delete buttons, and key reset', () => {
     const html = renderToStaticMarkup(
       <SettingsScreen
         settings={sampleSettings}
@@ -116,7 +135,7 @@ describe('SettingsScreen', () => {
         themePreference="auto"
         onChangeTheme={() => undefined}
         onSave={async () => undefined}
-        onLockVault={async () => undefined}
+        onResetKey={async () => undefined}
         onBack={() => undefined}
       />,
     );
@@ -128,8 +147,9 @@ describe('SettingsScreen', () => {
     expect(html).toContain('placeholder="Имя"');
     expect(html).toContain('aria-label="Удалить участника 1001"');
     expect(html).toContain('aria-label="Удалить участника 1002"');
+    expect(html).toContain('Резервная копия');
+    expect(html).toContain('Скачать копию');
     expect(html).toContain('Ключ на устройстве');
-    expect(html).toContain('Сбросит ключ на этом устройстве. Данные семьи сохранятся.');
   });
 });
 

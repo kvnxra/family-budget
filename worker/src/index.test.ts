@@ -229,6 +229,7 @@ function encodeBytesBase64(length: number, fillByte = 0xab): string {
 describe('worker HTTP handler', () => {
   const botToken = '123456789:worker-test-token';
   const allowedOrigin = 'https://budget.example.com';
+  const vaultKey = 'test-family-vault-passphrase';
   const nowSeconds = 1_760_000_000;
 
   function createEnv(): Env {
@@ -237,6 +238,7 @@ describe('worker HTTP handler', () => {
       BOT_TOKEN: botToken,
       ALLOWED_TG_IDS: '1001, 1002',
       ALLOWED_ORIGIN: allowedOrigin,
+      VAULT_KEY: vaultKey,
       MAX_AUTH_AGE_SECONDS: '3600',
     };
   }
@@ -313,12 +315,11 @@ describe('worker HTTP handler', () => {
     expect(foreignHealth.headers.get('Access-Control-Allow-Origin')).toBeNull();
   });
 
-  it('initializes vault once and returns 409 on duplicate /api/vault/init', async () => {
+  it('auto-initializes salt and returns vaultKey on GET /api/vault for allowlisted users', async () => {
     const env = createEnv();
     const initData = await signedHeader(1001);
-    const kdfSalt = encodeBytesBase64(16, 0x2a);
 
-    const initialStateRes = await handleRequest(
+    const firstGetRes = await handleRequest(
       new Request('https://api.example.com/api/vault', {
         method: 'GET',
         headers: { 'X-Telegram-Init-Data': initData },
@@ -326,25 +327,17 @@ describe('worker HTTP handler', () => {
       env,
       nowSeconds,
     );
-    expect(initialStateRes.status).toBe(200);
-    expect(await initialStateRes.json()).toEqual({ initialized: false, kdfSalt: null });
+    expect(firstGetRes.status).toBe(200);
+    const firstBody = (await firstGetRes.json()) as {
+      initialized: boolean;
+      kdfSalt: string;
+      vaultKey: string;
+    };
+    expect(firstBody.initialized).toBe(true);
+    expect(firstBody.vaultKey).toBe(vaultKey);
+    expect(atob(firstBody.kdfSalt).length).toBe(16);
 
-    const firstInitRes = await handleRequest(
-      new Request('https://api.example.com/api/vault/init', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Telegram-Init-Data': initData,
-        },
-        body: JSON.stringify({ kdfSalt }),
-      }),
-      env,
-      nowSeconds,
-    );
-    expect(firstInitRes.status).toBe(201);
-    expect(await firstInitRes.json()).toEqual({ initialized: true, kdfSalt });
-
-    const readyStateRes = await handleRequest(
+    const secondGetRes = await handleRequest(
       new Request('https://api.example.com/api/vault', {
         method: 'GET',
         headers: { 'X-Telegram-Init-Data': initData },
@@ -352,8 +345,8 @@ describe('worker HTTP handler', () => {
       env,
       nowSeconds,
     );
-    expect(readyStateRes.status).toBe(200);
-    expect(await readyStateRes.json()).toEqual({ initialized: true, kdfSalt });
+    expect(secondGetRes.status).toBe(200);
+    expect(await secondGetRes.json()).toEqual(firstBody);
 
     const duplicateInitRes = await handleRequest(
       new Request('https://api.example.com/api/vault/init', {
@@ -408,6 +401,8 @@ describe('worker HTTP handler', () => {
       nowSeconds,
     );
     expect(forbiddenRes.status).toBe(403);
+    const forbiddenBody = (await forbiddenRes.json()) as Record<string, unknown>;
+    expect(forbiddenBody.vaultKey).toBeUndefined();
   });
 
   it('creates, lists, and deletes transactions using author_tg_id from initData', async () => {

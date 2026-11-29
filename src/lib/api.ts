@@ -7,6 +7,7 @@ export const REQUEST_TIMEOUT_MS = 10_000;
 export interface VaultStateResponse {
   initialized: boolean;
   kdfSalt: string | null;
+  vaultKey?: string;
 }
 
 /** Параметры фильтрации списка трат. */

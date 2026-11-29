@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { exportBackupFromApi } from '../lib/backup';
 import { parseAmountToKopecks, removeMemberEntry } from '../lib/budget-math';
 import { triggerHapticImpact, triggerHapticNotification } from '../lib/telegram';
 import type { ThemePreference } from '../lib/theme';
@@ -12,7 +13,7 @@ interface SettingsScreenProps {
   themePreference?: ThemePreference;
   onChangeTheme?: (preference: ThemePreference) => void;
   onSave: (nextSettings: BudgetSettingsPayload) => Promise<void>;
-  onLockVault: () => Promise<void>;
+  onResetKey: () => Promise<void>;
   onBack: () => void;
 }
 
@@ -51,7 +52,7 @@ function collectInitialMembers(
   return result;
 }
 
-/** Экран настроек лимита, темы, имен участников и сброса ключа в Material 3 Expressive. */
+/** Экран настроек лимита, темы, имен участников, бэкапа и сброса ключа. */
 export function SettingsScreen({
   settings,
   transactions,
@@ -59,7 +60,7 @@ export function SettingsScreen({
   themePreference = 'auto',
   onChangeTheme,
   onSave,
-  onLockVault,
+  onResetKey,
   onBack,
 }: SettingsScreenProps) {
   const [limitInput, setLimitInput] = useState(() =>
@@ -73,6 +74,8 @@ export function SettingsScreen({
   const [error, setError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [exportingBackup, setExportingBackup] = useState(false);
+  const [backupNotice, setBackupNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (!savedNotice) {
@@ -81,6 +84,14 @@ export function SettingsScreen({
     const timer = window.setTimeout(() => setSavedNotice(false), 2000);
     return () => window.clearTimeout(timer);
   }, [savedNotice]);
+
+  useEffect(() => {
+    if (!backupNotice) {
+      return;
+    }
+    const timer = window.setTimeout(() => setBackupNotice(null), 2500);
+    return () => window.clearTimeout(timer);
+  }, [backupNotice]);
 
   function handleAddMember() {
     triggerHapticImpact('light');
@@ -102,6 +113,27 @@ export function SettingsScreen({
   function handleDeleteMember(tgId: string) {
     triggerHapticImpact('light');
     setMemberNames((prev) => removeMemberEntry(prev, tgId));
+  }
+
+  async function handleDownloadBackup() {
+    triggerHapticImpact('light');
+    setError(null);
+    setBackupNotice(null);
+    setExportingBackup(true);
+    try {
+      const filename = await exportBackupFromApi();
+      setBackupNotice(`Готово: ${filename}`);
+      triggerHapticNotification('success');
+    } catch (backupError) {
+      setError(
+        backupError instanceof Error
+          ? backupError.message
+          : 'Не удалось выгрузить резервную копию',
+      );
+      triggerHapticNotification('error');
+    } finally {
+      setExportingBackup(false);
+    }
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -234,7 +266,7 @@ export function SettingsScreen({
                     onClick={() => handleDeleteMember(tgId)}
                     disabled={busy}
                   >
-                    <CloseIcon size={18} />
+                    <CloseIcon size={20} />
                   </button>
                 </div>
               ))}
@@ -290,9 +322,26 @@ export function SettingsScreen({
       </form>
 
       <div className="md-expressive-card stack-sm">
+        <h2 className="section-title">Резервная копия</h2>
+        <p className="body-muted">
+          Выгружает зашифрованные настройки, соль и траты в JSON-файл без открытых сумм.
+        </p>
+        <button
+          type="button"
+          className="md-tonal-btn"
+          onClick={() => void handleDownloadBackup()}
+          disabled={busy || exportingBackup}
+        >
+          {exportingBackup
+            ? 'Готовим копию...'
+            : backupNotice ?? 'Скачать копию'}
+        </button>
+      </div>
+
+      <div className="md-expressive-card stack-sm">
         <h2 className="section-title">Ключ на устройстве</h2>
         <p className="body-muted">
-          Сбросит ключ на этом устройстве. Данные семьи сохранятся.
+          Сбросит локальный кеш и ключ на этом устройстве. Данные семьи сохранятся.
         </p>
 
         {confirmReset ? (
@@ -303,7 +352,7 @@ export function SettingsScreen({
               onClick={() => {
                 triggerHapticImpact('medium');
                 setConfirmReset(false);
-                void onLockVault();
+                void onResetKey();
               }}
               disabled={busy}
             >

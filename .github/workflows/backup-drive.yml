@@ -1,0 +1,67 @@
+name: Backup Cloudflare D1 to Google Drive
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+
+      - name: Install worker dependencies
+        working-directory: worker
+        run: npm ci
+
+      - name: Export Cloudflare D1 database
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler d1 export family-budget-db --remote --output=backup.sql
+
+      - name: Compress and optionally encrypt backup
+        working-directory: worker
+        env:
+          BACKUP_AGE_RECIPIENT: ${{ secrets.BACKUP_AGE_RECIPIENT }}
+        run: |
+          DATE_UTC="$(date -u +%F)"
+          ARCHIVE="family-budget-${DATE_UTC}.sql.gz"
+          gzip -c backup.sql > "${ARCHIVE}"
+          UPLOAD_FILE="${ARCHIVE}"
+          if [ -n "${BACKUP_AGE_RECIPIENT}" ]; then
+            sudo apt-get update
+            sudo apt-get install -y age
+            age -r "${BACKUP_AGE_RECIPIENT}" -o "${ARCHIVE}.age" "${ARCHIVE}"
+            UPLOAD_FILE="${ARCHIVE}.age"
+          fi
+          echo "UPLOAD_FILE=${UPLOAD_FILE}" >> "${GITHUB_ENV}"
+
+      - name: Upload backup to Google Drive via rclone
+        working-directory: worker
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          curl -fsSL https://rclone.org/install.sh | sudo bash
+          mkdir -p ~/.config/rclone
+          printf '%s\n' "${RCLONE_CONF}" > ~/.config/rclone/rclone.conf
+          chmod 600 ~/.config/rclone/rclone.conf
+          rclone copy "${UPLOAD_FILE}" gdrive:family-budget-backups/
+          rclone delete --min-age 30d gdrive:family-budget-backups/
+
+      - name: Cleanup temporary backup files and credentials
+        if: always()
+        working-directory: worker
+        run: |
+          rm -f backup.sql family-budget-*.sql.gz family-budget-*.sql.gz.age
+          rm -rf ~/.config/rclone

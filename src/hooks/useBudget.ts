@@ -5,17 +5,10 @@ import {
   deleteTransaction,
   getSettings,
   getVault,
-  initVault,
   listTransactions,
   putSettings,
 } from '../lib/api';
-import {
-  DecryptionError,
-  decryptPayload,
-  deriveKey,
-  encryptPayload,
-  generateSalt,
-} from '../lib/crypto';
+import { DecryptionError, decryptPayload, deriveKey, encryptPayload } from '../lib/crypto';
 import {
   clearEncryptedSnapshot,
   clearVaultKey,
@@ -34,13 +27,7 @@ import type {
   TransactionPayload,
 } from '../types/budget';
 
-export type BudgetStatus =
-  | 'loading'
-  | 'setup'
-  | 'unlock'
-  | 'ready'
-  | 'forbidden'
-  | 'error';
+export type BudgetStatus = 'loading' | 'ready' | 'forbidden' | 'error';
 
 export const DEFAULT_CATEGORIES: BudgetCategory[] = [
   { id: 'groceries', label: 'Продукты', icon: 'groceries' },
@@ -53,7 +40,7 @@ export const DEFAULT_CATEGORIES: BudgetCategory[] = [
 ];
 
 const DEFAULT_SETTINGS: BudgetSettingsPayload = {
-  monthlyLimit: 0,
+  monthlyLimit: 10_000_000,
   categories: DEFAULT_CATEGORIES,
 };
 
@@ -95,10 +82,6 @@ function sortByCreatedDesc(items: DecryptedTransaction[]): DecryptedTransaction[
   );
 }
 
-export interface SetupOptions {
-  holdScreen?: boolean;
-}
-
 export interface UseBudgetResult {
   status: BudgetStatus;
   busy: boolean;
@@ -106,18 +89,11 @@ export interface UseBudgetResult {
   errorMessage: string | null;
   settings: BudgetSettingsPayload;
   transactions: DecryptedTransaction[];
-  setup: (
-    passphrase: string,
-    monthlyLimitKopecks: number,
-    options?: SetupOptions,
-  ) => Promise<boolean>;
-  completeSetup: () => void;
-  unlock: (passphrase: string) => Promise<void>;
   addTransaction: (payload: TransactionPayload) => Promise<void>;
   removeTransaction: (id: string) => Promise<void>;
   saveSettings: (nextSettings: BudgetSettingsPayload) => Promise<void>;
   refresh: () => Promise<void>;
-  lockVault: () => Promise<void>;
+  resetLocalKey: () => Promise<void>;
   retryBootstrap: () => void;
 }
 
@@ -161,6 +137,11 @@ export function useBudget(): UseBudgetResult {
     if (error instanceof ApiError) {
       setStatus('error');
       setErrorMessage(error.message);
+      return;
+    }
+    if (error instanceof DecryptionError) {
+      setStatus('error');
+      setErrorMessage('Не удалось расшифровать данные семейным ключом');
       return;
     }
     setStatus('error');
@@ -213,62 +194,49 @@ export function useBudget(): UseBudgetResult {
           return;
         }
 
-        if (!vault.initialized || !vault.kdfSalt) {
-          await clearVaultKey();
-          if (cancelled) {
-            return;
-          }
-          vaultKeyRef.current = null;
-          kdfSaltRef.current = null;
-          snapshotRef.current = null;
-          setSettings(DEFAULT_SETTINGS);
-          setTransactions([]);
-          setIsSyncing(false);
-          setStatus('setup');
+        if (!vault.kdfSalt || !vault.vaultKey) {
+          throw new Error('Сервер не вернул параметры ключа хранилища');
+        }
+
+        let activeKey: CryptoKey;
+        if (saved && saved.salt === vault.kdfSalt) {
+          activeKey = saved.key;
+        } else {
+          activeKey = await deriveKey(vault.vaultKey, vault.kdfSalt);
+          await saveVaultKey(activeKey, vault.kdfSalt);
+        }
+
+        if (cancelled) {
           return;
         }
 
         kdfSaltRef.current = vault.kdfSalt;
 
-        if (saved && saved.salt === vault.kdfSalt) {
-          try {
-            const { nextSettings, decryptedTransactions } = await fetchAndDecryptAll(
-              saved.key,
-              vault.kdfSalt,
-            );
-            if (cancelled) {
-              return;
-            }
-            vaultKeyRef.current = saved.key;
-            setSettings(nextSettings);
-            setTransactions(decryptedTransactions);
-            setIsSyncing(false);
-            setStatus('ready');
-            return;
-          } catch (error) {
-            if (cancelled) {
-              return;
-            }
-            if (error instanceof DecryptionError) {
-              await clearVaultKey();
-              vaultKeyRef.current = null;
-              snapshotRef.current = null;
-              setIsSyncing(false);
-              setErrorMessage('Сохраненный ключ не подходит, введите семейную фразу заново');
-              setStatus('unlock');
-              return;
-            }
+        let synced: {
+          nextSettings: BudgetSettingsPayload;
+          decryptedTransactions: DecryptedTransaction[];
+        };
+        try {
+          synced = await fetchAndDecryptAll(activeKey, vault.kdfSalt);
+        } catch (error) {
+          if (error instanceof DecryptionError && saved && saved.salt === vault.kdfSalt) {
+            activeKey = await deriveKey(vault.vaultKey, vault.kdfSalt);
+            await saveVaultKey(activeKey, vault.kdfSalt);
+            synced = await fetchAndDecryptAll(activeKey, vault.kdfSalt);
+          } else {
             throw error;
           }
         }
 
-        if (renderedFromCache) {
-          await clearVaultKey();
-          vaultKeyRef.current = null;
-          snapshotRef.current = null;
+        if (cancelled) {
+          return;
         }
+
+        vaultKeyRef.current = activeKey;
+        setSettings(synced.nextSettings);
+        setTransactions(synced.decryptedTransactions);
         setIsSyncing(false);
-        setStatus('unlock');
+        setStatus('ready');
       } catch (error) {
         if (cancelled) {
           return;
@@ -293,138 +261,10 @@ export function useBudget(): UseBudgetResult {
     };
   }, [applyServerError, bootstrapTick, fetchAndDecryptAll]);
 
-  const setup = useCallback(
-    async (
-      passphrase: string,
-      monthlyLimitKopecks: number,
-      options?: SetupOptions,
-    ): Promise<boolean> => {
-      setBusy(true);
-      setErrorMessage(null);
-
-      try {
-        const salt = generateSalt();
-        try {
-          await initVault(salt);
-        } catch (error) {
-          if (error instanceof ApiError && error.status === 409) {
-            const vault = await getVault();
-            kdfSaltRef.current = vault.kdfSalt;
-            setStatus('unlock');
-            setErrorMessage(
-              'Хранилище уже создано другим участником. Введите общую семейную фразу.',
-            );
-            triggerHapticNotification('error');
-            return false;
-          }
-          throw error;
-        }
-
-        const key = await deriveKey(passphrase, salt);
-        const initialSettings: BudgetSettingsPayload = {
-          monthlyLimit: monthlyLimitKopecks,
-          categories: DEFAULT_CATEGORIES,
-        };
-        const encryptedSettings = await encryptPayload(key, initialSettings);
-        const savedSettings = await putSettings(encryptedSettings);
-        await saveVaultKey(key, salt);
-
-        const initialSnapshot: EncryptedSnapshot = {
-          kdfSalt: salt,
-          settingsEnvelope: savedSettings,
-          transactions: [],
-        };
-        await saveEncryptedSnapshot(initialSnapshot);
-
-        vaultKeyRef.current = key;
-        kdfSaltRef.current = salt;
-        snapshotRef.current = initialSnapshot;
-        setSettings(initialSettings);
-        setTransactions([]);
-        triggerHapticNotification('success');
-
-        if (!options?.holdScreen) {
-          setStatus('ready');
-        }
-        return true;
-      } catch (error) {
-        triggerHapticNotification('error');
-        if (error instanceof ApiError && error.status === 403) {
-          setStatus('forbidden');
-          setErrorMessage(error.message);
-          return false;
-        }
-        setErrorMessage(
-          error instanceof Error ? error.message : 'Не удалось создать хранилище',
-        );
-        return false;
-      } finally {
-        setBusy(false);
-      }
-    },
-    [],
-  );
-
-  const completeSetup = useCallback(() => {
-    if (vaultKeyRef.current) {
-      setStatus('ready');
-    }
-  }, []);
-
-  const unlock = useCallback(
-    async (passphrase: string) => {
-      setBusy(true);
-      setErrorMessage(null);
-
-      try {
-        let salt = kdfSaltRef.current;
-        if (!salt) {
-          const vault = await getVault();
-          salt = vault.kdfSalt;
-          kdfSaltRef.current = salt;
-        }
-        if (!salt) {
-          setStatus('setup');
-          return;
-        }
-
-        const key = await deriveKey(passphrase, salt);
-        const { nextSettings, decryptedTransactions } = await fetchAndDecryptAll(
-          key,
-          salt,
-        );
-
-        await saveVaultKey(key, salt);
-        vaultKeyRef.current = key;
-        setSettings(nextSettings);
-        setTransactions(decryptedTransactions);
-        setStatus('ready');
-        triggerHapticNotification('success');
-      } catch (error) {
-        triggerHapticNotification('error');
-        if (error instanceof DecryptionError) {
-          setErrorMessage('Неверная семейная фраза-пароль');
-          return;
-        }
-        if (error instanceof ApiError && error.status === 403) {
-          setStatus('forbidden');
-          setErrorMessage(error.message);
-          return;
-        }
-        setErrorMessage(
-          error instanceof Error ? error.message : 'Не удалось разблокировать хранилище',
-        );
-      } finally {
-        setBusy(false);
-      }
-    },
-    [fetchAndDecryptAll],
-  );
-
   const addTransaction = useCallback(async (payload: TransactionPayload) => {
     const key = vaultKeyRef.current;
     if (!key) {
-      throw new Error('Хранилище заблокировано');
+      throw new Error('Ключ шифрования еще не инициализирован');
     }
 
     setBusy(true);
@@ -491,7 +331,7 @@ export function useBudget(): UseBudgetResult {
   const saveSettings = useCallback(async (nextSettings: BudgetSettingsPayload) => {
     const key = vaultKeyRef.current;
     if (!key) {
-      throw new Error('Хранилище заблокировано');
+      throw new Error('Ключ шифрования еще не инициализирован');
     }
 
     setBusy(true);
@@ -538,8 +378,8 @@ export function useBudget(): UseBudgetResult {
         await clearVaultKey();
         vaultKeyRef.current = null;
         snapshotRef.current = null;
-        setStatus('unlock');
-        setErrorMessage('Ключ больше не подходит к данным, введите фразу заново');
+        setStatus('error');
+        setErrorMessage('Ключ больше не подходит к данным');
         return;
       }
       if (error instanceof ApiError && error.status === 403) {
@@ -553,15 +393,16 @@ export function useBudget(): UseBudgetResult {
     }
   }, [fetchAndDecryptAll]);
 
-  const lockVault = useCallback(async () => {
+  const resetLocalKey = useCallback(async () => {
     await clearVaultKey();
     vaultKeyRef.current = null;
+    kdfSaltRef.current = null;
     snapshotRef.current = null;
     setTransactions([]);
     setSettings(DEFAULT_SETTINGS);
     setErrorMessage(null);
     setIsSyncing(false);
-    setStatus('unlock');
+    setBootstrapTick((prev) => prev + 1);
   }, []);
 
   const retryBootstrap = useCallback(() => {
@@ -575,14 +416,11 @@ export function useBudget(): UseBudgetResult {
     errorMessage,
     settings,
     transactions,
-    setup,
-    completeSetup,
-    unlock,
     addTransaction,
     removeTransaction,
     saveSettings,
     refresh,
-    lockVault,
+    resetLocalKey,
     retryBootstrap,
   };
 }

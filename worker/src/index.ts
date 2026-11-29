@@ -22,6 +22,7 @@ export interface Env {
   BOT_TOKEN: string;
   ALLOWED_TG_IDS: string;
   ALLOWED_ORIGIN: string;
+  VAULT_KEY: string;
   MAX_AUTH_AGE_SECONDS?: string;
 }
 
@@ -246,13 +247,40 @@ function validateEnvelopeFields(body: Record<string, unknown>): ValidatedEnvelop
   };
 }
 
-async function handleGetVault(env: Env, corsHeaders: Headers): Promise<Response> {
-  const row = await env.DB.prepare('SELECT value FROM vault_meta WHERE key = ?')
+async function handleGetVault(
+  env: Env,
+  corsHeaders: Headers,
+  nowSeconds?: number,
+): Promise<Response> {
+  if (!env.VAULT_KEY || env.VAULT_KEY.length === 0) {
+    throw new HttpError(500, 'VAULT_KEY is not configured');
+  }
+
+  let row = await env.DB.prepare('SELECT value FROM vault_meta WHERE key = ?')
     .bind(VAULT_SALT_KEY)
     .first<{ value: string }>();
 
+  if (!row) {
+    const saltBytes = new Uint8Array(SALT_BYTES_LENGTH);
+    crypto.getRandomValues(saltBytes);
+    const generatedSalt = btoa(String.fromCharCode(...saltBytes));
+    await env.DB.prepare(
+      'INSERT OR IGNORE INTO vault_meta (key, value, created_at) VALUES (?, ?, ?)',
+    )
+      .bind(VAULT_SALT_KEY, generatedSalt, currentIsoTimestamp(nowSeconds))
+      .run();
+
+    row = await env.DB.prepare('SELECT value FROM vault_meta WHERE key = ?')
+      .bind(VAULT_SALT_KEY)
+      .first<{ value: string }>();
+  }
+
+  if (!row) {
+    throw new HttpError(500, 'Failed to read vault salt');
+  }
+
   return jsonResponse(
-    row ? { initialized: true, kdfSalt: row.value } : { initialized: false, kdfSalt: null },
+    { initialized: true, kdfSalt: row.value, vaultKey: env.VAULT_KEY },
     200,
     corsHeaders,
   );
@@ -500,7 +528,7 @@ export async function handleRequest(
       if (request.method !== 'GET') {
         return jsonResponse({ error: 'Method not allowed' }, 405, corsHeaders);
       }
-      return await handleGetVault(env, corsHeaders);
+      return await handleGetVault(env, corsHeaders, nowSeconds);
     }
 
     if (pathname === '/api/vault/init') {

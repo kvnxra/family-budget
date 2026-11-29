@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { DashboardScreen } from './components/DashboardScreen';
 import { QuickAddScreen } from './components/QuickAddScreen';
 import { SettingsScreen } from './components/SettingsScreen';
-import { VaultScreen } from './components/VaultScreen';
 import { useBudget } from './hooks/useBudget';
 import { triggerHapticImpact } from './lib/telegram';
 import {
@@ -10,7 +9,6 @@ import {
   getStoredThemePreference,
   saveThemePreference,
   subscribeAutoThemeChanges,
-  type ResolvedTheme,
   type ThemePreference,
 } from './lib/theme';
 import type { TransactionPayload } from './types/budget';
@@ -25,15 +23,12 @@ export default function App() {
   const [themePreference, setThemePreference] = useState<ThemePreference>(() =>
     getStoredThemePreference(),
   );
-  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() =>
-    applyTheme(getStoredThemePreference()),
-  );
   const [showLoadingRetry, setShowLoadingRetry] = useState(false);
 
   const handleChangeTheme = useCallback((nextPreference: ThemePreference) => {
     saveThemePreference(nextPreference);
     setThemePreference(nextPreference);
-    setResolvedTheme(applyTheme(nextPreference));
+    applyTheme(nextPreference);
   }, []);
 
   useEffect(() => {
@@ -43,7 +38,7 @@ export default function App() {
     }
 
     return subscribeAutoThemeChanges(() => {
-      setResolvedTheme(applyTheme('auto'));
+      applyTheme('auto');
     });
   }, [themePreference]);
 
@@ -121,18 +116,6 @@ export default function App() {
         </section>
       )}
 
-      {(budget.status === 'setup' || budget.status === 'unlock') && (
-        <VaultScreen
-          mode={budget.status}
-          busy={budget.busy}
-          errorMessage={budget.errorMessage}
-          resolvedTheme={resolvedTheme}
-          onSetup={budget.setup}
-          onCompleteSetup={budget.completeSetup}
-          onUnlock={budget.unlock}
-        />
-      )}
-
       {budget.status === 'ready' && activeTab === 'dashboard' && (
         <DashboardScreen
           transactions={budget.transactions}
@@ -165,8 +148,8 @@ export default function App() {
           themePreference={themePreference}
           onChangeTheme={handleChangeTheme}
           onSave={budget.saveSettings}
-          onLockVault={async () => {
-            await budget.lockVault();
+          onResetKey={async () => {
+            await budget.resetLocalKey();
             setActiveTab('dashboard');
           }}
           onBack={() => setActiveTab('dashboard')}
