@@ -1,0 +1,9 @@
+name = "family-budget-worker"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "family-budget-db"
+database_id = "08ac659f-d9a7-4cac-8f7b-4dcd7240b8f6"
+migrations_dir = "migrations"

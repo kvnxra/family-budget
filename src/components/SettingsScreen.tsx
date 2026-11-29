@@ -1,0 +1,269 @@
+import { useState, type FormEvent } from 'react';
+import { parseAmountToKopecks } from '../lib/budget-math';
+import { triggerHapticImpact, triggerHapticNotification } from '../lib/telegram';
+import type { BudgetSettingsPayload, DecryptedTransaction } from '../types/budget';
+
+interface SettingsScreenProps {
+  settings: BudgetSettingsPayload;
+  transactions: DecryptedTransaction[];
+  busy: boolean;
+  onSave: (nextSettings: BudgetSettingsPayload) => Promise<void>;
+  onLockVault: () => Promise<void>;
+  onBack: () => void;
+}
+
+function kopecksToInputValue(kopecks: number): string {
+  const rubles = Math.floor(kopecks / 100);
+  const frac = kopecks % 100;
+  if (frac === 0) {
+    return String(rubles);
+  }
+  return `${rubles},${String(frac).padStart(2, '0')}`;
+}
+
+function collectInitialMembers(
+  settings: BudgetSettingsPayload,
+  transactions: DecryptedTransaction[],
+): Record<string, string> {
+  const result: Record<string, string> = { ...(settings.memberNames ?? {}) };
+  for (const tx of transactions) {
+    const key = String(tx.author_tg_id);
+    if (!(key in result)) {
+      result[key] = '';
+    }
+  }
+  if (typeof window !== 'undefined') {
+    const currentTgId = window.Telegram?.WebApp?.initDataUnsafe?.user?.id;
+    if (currentTgId !== undefined && !(String(currentTgId) in result)) {
+      result[String(currentTgId)] = '';
+    }
+  }
+  return result;
+}
+
+/** Экран настроек лимита, имен участников и сброса ключа в Material 3 Expressive. */
+export function SettingsScreen({
+  settings,
+  transactions,
+  busy,
+  onSave,
+  onLockVault,
+  onBack,
+}: SettingsScreenProps) {
+  const [limitInput, setLimitInput] = useState(() =>
+    kopecksToInputValue(settings.monthlyLimit),
+  );
+  const [memberNames, setMemberNames] = useState<Record<string, string>>(() =>
+    collectInitialMembers(settings, transactions),
+  );
+  const [newTgId, setNewTgId] = useState('');
+  const [newMemberName, setNewMemberName] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [savedNotice, setSavedNotice] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+
+  function handleAddMember() {
+    triggerHapticImpact('light');
+    const trimmedId = newTgId.trim();
+    if (!/^\d+$/.test(trimmedId)) {
+      setError('Telegram ID должен состоять из цифр');
+      triggerHapticNotification('error');
+      return;
+    }
+    setError(null);
+    setMemberNames((prev) => ({
+      ...prev,
+      [trimmedId]: newMemberName.trim(),
+    }));
+    setNewTgId('');
+    setNewMemberName('');
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+    setSavedNotice(false);
+    triggerHapticImpact('light');
+
+    const monthlyLimit = parseAmountToKopecks(limitInput);
+    if (monthlyLimit === null || monthlyLimit <= 0) {
+      setError('Укажите корректный месячный лимит больше нуля');
+      triggerHapticNotification('error');
+      return;
+    }
+
+    const cleanedNames: Record<string, string> = {};
+    for (const [tgId, name] of Object.entries(memberNames)) {
+      const trimmed = name.trim();
+      if (trimmed.length > 0) {
+        cleanedNames[tgId] = trimmed;
+      }
+    }
+
+    try {
+      await onSave({
+        ...settings,
+        monthlyLimit,
+        memberNames: cleanedNames,
+      });
+      setSavedNotice(true);
+    } catch (saveError) {
+      setError(
+        saveError instanceof Error ? saveError.message : 'Не удалось сохранить настройки',
+      );
+    }
+  }
+
+  const memberIds = Object.keys(memberNames);
+
+  return (
+    <section className="screen settings-screen">
+      <header className="top-bar">
+        <button
+          type="button"
+          className="md-tonal-pill-btn"
+          onClick={() => {
+            triggerHapticImpact('light');
+            onBack();
+          }}
+          disabled={busy}
+        >
+          Назад
+        </button>
+        <h1 className="top-bar-title">Настройки</h1>
+        <span aria-hidden="true" className="top-bar-spacer" />
+      </header>
+
+      <form className="stack" onSubmit={handleSubmit}>
+        <div className="md-expressive-card stack-sm">
+          <h2 className="section-title">Месячный лимит</h2>
+          <label className="md-field">
+            <span className="md-field-label">Бюджет на календарный месяц (₽)</span>
+            <input
+              className="md-input"
+              type="text"
+              inputMode="decimal"
+              value={limitInput}
+              onChange={(event) => setLimitInput(event.target.value)}
+              disabled={busy}
+            />
+          </label>
+        </div>
+
+        <div className="md-expressive-card stack-sm">
+          <h2 className="section-title">Имена участников</h2>
+          {memberIds.length === 0 ? (
+            <p className="body-muted">
+              Добавьте Telegram ID, чтобы отображать имена вместо числовых ID.
+            </p>
+          ) : (
+            memberIds.map((tgId) => (
+              <label key={tgId} className="md-field">
+                <span className="md-field-label">Telegram ID {tgId}</span>
+                <input
+                  className="md-input"
+                  type="text"
+                  value={memberNames[tgId] ?? ''}
+                  onChange={(event) =>
+                    setMemberNames((prev) => ({
+                      ...prev,
+                      [tgId]: event.target.value,
+                    }))
+                  }
+                  placeholder="Мама или Папа"
+                  disabled={busy}
+                />
+              </label>
+            ))
+          )}
+
+          <div className="row">
+            <input
+              className="md-input"
+              type="text"
+              inputMode="numeric"
+              value={newTgId}
+              onChange={(event) => setNewTgId(event.target.value)}
+              placeholder="Telegram ID"
+              disabled={busy}
+            />
+            <input
+              className="md-input"
+              type="text"
+              value={newMemberName}
+              onChange={(event) => setNewMemberName(event.target.value)}
+              placeholder="Имя"
+              disabled={busy}
+            />
+            <button
+              type="button"
+              className="md-tonal-btn"
+              onClick={handleAddMember}
+              disabled={busy}
+            >
+              Добавить
+            </button>
+          </div>
+        </div>
+
+        {error && (
+          <p className="md-error-banner" role="alert">
+            {error}
+          </p>
+        )}
+        {savedNotice && <p className="md-success-banner">Настройки сохранены.</p>}
+
+        <button type="submit" className="md-filled-btn" disabled={busy}>
+          {busy ? 'Сохраняем...' : 'Сохранить настройки'}
+        </button>
+      </form>
+
+      <div className="md-expressive-card stack-sm">
+        <h2 className="section-title">Безопасность устройства</h2>
+        <p className="body-muted">
+          Удаляет локальный ключ из памяти браузера и IndexedDB без удаления данных семьи.
+        </p>
+
+        {confirmReset ? (
+          <div className="row">
+            <button
+              type="button"
+              className="md-danger-btn"
+              onClick={() => {
+                triggerHapticImpact('medium');
+                setConfirmReset(false);
+                void onLockVault();
+              }}
+              disabled={busy}
+            >
+              Подтвердить сброс ключа
+            </button>
+            <button
+              type="button"
+              className="md-tonal-btn"
+              onClick={() => {
+                triggerHapticImpact('light');
+                setConfirmReset(false);
+              }}
+              disabled={busy}
+            >
+              Отмена
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="md-danger-btn"
+            onClick={() => {
+              triggerHapticImpact('light');
+              setConfirmReset(true);
+            }}
+            disabled={busy}
+          >
+            Сбросить ключ на этом устройстве
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
