@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { parseAmountToKopecks, suggestMerchants } from '../lib/budget-math';
 import { triggerHapticImpact, triggerHapticNotification } from '../lib/telegram';
 import type {
@@ -33,8 +33,11 @@ export function QuickAddScreen({
   );
   const [merchant, setMerchant] = useState('');
   const [note, setNote] = useState('');
+  const [isTextFocused, setIsTextFocused] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const merchantInputRef = useRef<HTMLInputElement | null>(null);
+  const noteInputRef = useRef<HTMLInputElement | null>(null);
   const suggestions = suggestMerchants(transactions, merchant, 5);
 
   function handleKeypadPress(key: string) {
@@ -65,6 +68,13 @@ export function QuickAddScreen({
       }
       return `${prev}${key}`;
     });
+  }
+
+  function handleTextKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      event.currentTarget.blur();
+    }
   }
 
   async function handleFormSubmit(event: FormEvent<HTMLFormElement>) {
@@ -151,9 +161,14 @@ export function QuickAddScreen({
           </div>
 
           <input
+            ref={merchantInputRef}
             className="md-input"
             type="text"
+            enterKeyHint="done"
             value={merchant}
+            onFocus={() => setIsTextFocused(true)}
+            onBlur={() => setIsTextFocused(false)}
+            onKeyDown={handleTextKeyDown}
             onChange={(event) => setMerchant(event.target.value)}
             placeholder="Магазин"
             aria-label="Магазин"
@@ -167,9 +182,12 @@ export function QuickAddScreen({
                   key={item}
                   type="button"
                   className="md-assist-chip"
+                  onMouseDown={(event) => event.preventDefault()}
                   onClick={() => {
                     triggerHapticImpact('light');
                     setMerchant(item);
+                    merchantInputRef.current?.blur();
+                    setIsTextFocused(false);
                   }}
                   disabled={busy}
                 >
@@ -180,9 +198,14 @@ export function QuickAddScreen({
           )}
 
           <input
+            ref={noteInputRef}
             className="md-input"
             type="text"
+            enterKeyHint="done"
             value={note}
+            onFocus={() => setIsTextFocused(true)}
+            onBlur={() => setIsTextFocused(false)}
+            onKeyDown={handleTextKeyDown}
             onChange={(event) => setNote(event.target.value)}
             placeholder="Заметка"
             aria-label="Заметка"
@@ -199,19 +222,21 @@ export function QuickAddScreen({
             )}
           </div>
 
-          <div className="keypad-grid" role="group" aria-label="Цифровая клавиатура">
-            {KEYPAD_KEYS.map((key) => (
-              <button
-                key={key}
-                type="button"
-                className="md-keypad-btn tabular-nums"
-                onClick={() => handleKeypadPress(key)}
-                disabled={busy}
-              >
-                {key}
-              </button>
-            ))}
-          </div>
+          {!isTextFocused && (
+            <div className="keypad-grid" role="group" aria-label="Цифровая клавиатура">
+              {KEYPAD_KEYS.map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  className="md-keypad-btn tabular-nums"
+                  onClick={() => handleKeypadPress(key)}
+                  disabled={busy}
+                >
+                  {key}
+                </button>
+              ))}
+            </div>
+          )}
 
           <button type="submit" className="md-filled-btn" disabled={busy}>
             {busy ? 'Сохраняем...' : 'Сохранить'}

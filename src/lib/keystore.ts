@@ -1,7 +1,12 @@
+import type { ApiTransactionRecord } from '../types/budget';
+import type { ApiSettingsResponse } from './api';
+
 const DB_NAME = 'family-budget-keystore';
-const DB_VERSION = 1;
-const STORE_NAME = 'keys';
+const DB_VERSION = 2;
+const KEYS_STORE_NAME = 'keys';
+const CACHE_STORE_NAME = 'cache';
 const VAULT_KEY_ID = 'vault_key';
+const SNAPSHOT_CACHE_ID = 'latest_snapshot';
 
 /** Запись с криптоключом и солью, сохраняемая в IndexedDB или памяти сессии. */
 export interface StoredVaultKey {
@@ -9,7 +14,15 @@ export interface StoredVaultKey {
   salt: string;
 }
 
-let memoryFallback: StoredVaultKey | null = null;
+/** Локальный сырой зашифрованный снимок последнего ответа сервера. */
+export interface EncryptedSnapshot {
+  kdfSalt: string;
+  settingsEnvelope: ApiSettingsResponse | null;
+  transactions: ApiTransactionRecord[];
+}
+
+let memoryKeyFallback: StoredVaultKey | null = null;
+let memorySnapshotFallback: EncryptedSnapshot | null = null;
 
 function openKeystoreDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -36,8 +49,11 @@ function openKeystoreDb(): Promise<IDBDatabase> {
 
     request.onupgradeneeded = () => {
       const db = request.result;
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME);
+      if (!db.objectStoreNames.contains(KEYS_STORE_NAME)) {
+        db.createObjectStore(KEYS_STORE_NAME);
+      }
+      if (!db.objectStoreNames.contains(CACHE_STORE_NAME)) {
+        db.createObjectStore(CACHE_STORE_NAME);
       }
     };
 
@@ -56,6 +72,7 @@ function openKeystoreDb(): Promise<IDBDatabase> {
 }
 
 async function runStoreTransaction<T>(
+  storeName: string,
   mode: IDBTransactionMode,
   operation: (store: IDBObjectStore) => IDBRequest<T>,
 ): Promise<T> {
@@ -72,8 +89,8 @@ async function runStoreTransaction<T>(
     };
 
     try {
-      const tx = db.transaction(STORE_NAME, mode);
-      const store = tx.objectStore(STORE_NAME);
+      const tx = db.transaction(storeName, mode);
+      const store = tx.objectStore(storeName);
       const request = operation(store);
 
       request.onerror = () => {
@@ -105,38 +122,96 @@ function isStoredVaultKey(value: unknown): value is StoredVaultKey {
   return typeof candidate.salt === 'string' && candidate.key !== undefined;
 }
 
+function isEncryptedSnapshot(value: unknown): value is EncryptedSnapshot {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const candidate = value as Partial<EncryptedSnapshot>;
+  return (
+    typeof candidate.kdfSalt === 'string' &&
+    Array.isArray(candidate.transactions) &&
+    candidate.settingsEnvelope !== undefined
+  );
+}
+
 /** Сохраняет неизвлекаемый `CryptoKey` и соль в IndexedDB; при отказе хранит их в памяти сессии. */
 export async function saveVaultKey(key: CryptoKey, salt: string): Promise<void> {
   const record: StoredVaultKey = { key, salt };
   try {
-    await runStoreTransaction('readwrite', (store) => store.put(record, VAULT_KEY_ID));
-    memoryFallback = null;
+    await runStoreTransaction(KEYS_STORE_NAME, 'readwrite', (store) =>
+      store.put(record, VAULT_KEY_ID),
+    );
+    memoryKeyFallback = null;
   } catch {
-    memoryFallback = record;
+    memoryKeyFallback = record;
   }
 }
 
 /** Загружает `CryptoKey` и соль из IndexedDB или резервного хранилища текущей сессии. */
 export async function loadVaultKey(): Promise<StoredVaultKey | null> {
   try {
-    const result = await runStoreTransaction<unknown>('readonly', (store) =>
+    const result = await runStoreTransaction<unknown>(KEYS_STORE_NAME, 'readonly', (store) =>
       store.get(VAULT_KEY_ID),
     );
     if (isStoredVaultKey(result)) {
       return result;
     }
-    return memoryFallback;
+    return memoryKeyFallback;
   } catch {
-    return memoryFallback;
+    return memoryKeyFallback;
   }
 }
 
-/** Удаляет сохраненный ключ из IndexedDB и памяти сессии. */
-export async function clearVaultKey(): Promise<void> {
-  memoryFallback = null;
+/** Сохраняет сырой зашифрованный снимок сервера в IndexedDB или памяти сессии. */
+export async function saveEncryptedSnapshot(snapshot: EncryptedSnapshot): Promise<void> {
   try {
-    await runStoreTransaction('readwrite', (store) => store.delete(VAULT_KEY_ID));
+    await runStoreTransaction(CACHE_STORE_NAME, 'readwrite', (store) =>
+      store.put(snapshot, SNAPSHOT_CACHE_ID),
+    );
+    memorySnapshotFallback = null;
+  } catch {
+    memorySnapshotFallback = snapshot;
+  }
+}
+
+/** Загружает последний зашифрованный снимок из IndexedDB или памяти сессии. */
+export async function loadEncryptedSnapshot(): Promise<EncryptedSnapshot | null> {
+  try {
+    const result = await runStoreTransaction<unknown>(
+      CACHE_STORE_NAME,
+      'readonly',
+      (store) => store.get(SNAPSHOT_CACHE_ID),
+    );
+    if (isEncryptedSnapshot(result)) {
+      return result;
+    }
+    return memorySnapshotFallback;
+  } catch {
+    return memorySnapshotFallback;
+  }
+}
+
+/** Очищает локальный зашифрованный снимок в IndexedDB и памяти сессии. */
+export async function clearEncryptedSnapshot(): Promise<void> {
+  memorySnapshotFallback = null;
+  try {
+    await runStoreTransaction(CACHE_STORE_NAME, 'readwrite', (store) =>
+      store.delete(SNAPSHOT_CACHE_ID),
+    );
   } catch {
     // При недоступном IndexedDB достаточно очистки памяти сессии.
   }
+}
+
+/** Удаляет сохраненный ключ и зашифрованный кеш из IndexedDB и памяти сессии. */
+export async function clearVaultKey(): Promise<void> {
+  memoryKeyFallback = null;
+  try {
+    await runStoreTransaction(KEYS_STORE_NAME, 'readwrite', (store) =>
+      store.delete(VAULT_KEY_ID),
+    );
+  } catch {
+    // При недоступном IndexedDB достаточно очистки памяти сессии.
+  }
+  await clearEncryptedSnapshot();
 }

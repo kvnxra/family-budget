@@ -2,12 +2,14 @@ import { useState, type FormEvent } from 'react';
 import type { SetupOptions } from '../hooks/useBudget';
 import { parseAmountToKopecks } from '../lib/budget-math';
 import { triggerHapticImpact, triggerHapticNotification } from '../lib/telegram';
+import type { ResolvedTheme } from '../lib/theme';
 import { ExpressiveQrCode } from './ExpressiveQrCode';
 
 interface VaultScreenProps {
   mode: 'setup' | 'unlock';
   busy: boolean;
   errorMessage: string | null;
+  resolvedTheme?: ResolvedTheme;
   onSetup: (
     passphrase: string,
     monthlyLimitKopecks: number,
@@ -32,6 +34,7 @@ export function VaultScreen({
   mode,
   busy,
   errorMessage,
+  resolvedTheme = 'dark',
   onSetup,
   onCompleteSetup,
   onUnlock,
@@ -91,7 +94,7 @@ export function VaultScreen({
           </p>
         </div>
 
-        <ExpressiveQrCode value={passphrase} />
+        <ExpressiveQrCode value={passphrase} resolvedTheme={resolvedTheme} />
 
         <button type="button" className="md-filled-btn" onClick={handleFinishShare}>
           Готово, открыть бюджет
@@ -146,7 +149,7 @@ export function VaultScreen({
             <label className="md-field">
               <span className="md-field-label">Месячный лимит (₽)</span>
               <input
-                className="md-input"
+                className="md-input tabular-nums"
                 type="text"
                 inputMode="decimal"
                 value={limitInput}

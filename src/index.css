@@ -61,10 +61,7 @@ button:disabled {
   min-height: 100dvh;
   max-width: 480px;
   margin: 0 auto;
-  padding-top: max(12px, env(safe-area-inset-top));
-  padding-right: 16px;
-  padding-bottom: max(18px, env(safe-area-inset-bottom));
-  padding-left: 16px;
+  padding: 0 16px;
   display: flex;
   flex-direction: column;
   user-select: none;
@@ -80,7 +77,10 @@ button:disabled {
 
 .status-screen,
 .vault-screen {
+  min-height: 100dvh;
   justify-content: center;
+  padding-top: calc(16px + env(safe-area-inset-top));
+  padding-bottom: calc(24px + env(safe-area-inset-bottom));
 }
 
 .stack {
@@ -111,6 +111,7 @@ button:disabled {
   justify-content: space-between;
   gap: 8px;
   min-height: 44px;
+  flex-shrink: 0;
 }
 
 .top-bar-title {
@@ -126,6 +127,7 @@ button:disabled {
   align-items: center;
   justify-content: space-between;
   min-height: 44px;
+  flex-shrink: 0;
 }
 
 .inner-top-title {
@@ -166,6 +168,45 @@ button:disabled {
   font-size: var(--md-sys-typescale-body-medium-size);
   line-height: var(--md-sys-typescale-body-medium-line);
   color: var(--md-sys-color-on-surface-variant);
+}
+
+/* Индикатор загрузки и фоновой синхронизации */
+.loading-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+  padding: 28px 20px;
+}
+
+.md-spinner {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--md-sys-shape-corner-full);
+  border: 3px solid var(--md-sys-color-surface-container-highest);
+  border-top-color: var(--md-sys-color-primary);
+  animation: md-spin 0.85s linear infinite;
+}
+
+.is-spinning {
+  animation: md-spin 0.9s linear infinite;
+}
+
+@keyframes md-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sync-pill {
+  padding: 4px 10px;
+  border-radius: var(--md-sys-shape-corner-full);
+  background-color: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-label-medium-size);
+  font-weight: var(--md-sys-typescale-label-medium-weight);
+  white-space: nowrap;
 }
 
 /* Тональные контейнеры M3 Expressive без рамок */
@@ -281,7 +322,7 @@ button:disabled {
 }
 
 .md-input:focus {
-  box-shadow: 0 0 0 2px rgba(208, 188, 255, 0.38);
+  box-shadow: 0 0 0 2px var(--md-sys-focus-ring);
 }
 
 .md-input::placeholder {
@@ -373,6 +414,30 @@ button:disabled {
   font-weight: var(--md-sys-typescale-label-large-weight);
 }
 
+/* Сегментный переключатель тем */
+.md-segmented {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 4px;
+  border-radius: var(--md-sys-shape-corner-full);
+  background-color: var(--md-sys-color-surface-container);
+}
+
+.md-segment-btn {
+  min-height: 38px;
+  padding: 6px 10px;
+  border-radius: var(--md-sys-shape-corner-full);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-label-medium-size);
+  font-weight: var(--md-sys-typescale-label-medium-weight);
+}
+
+.md-segment-btn.is-selected {
+  background-color: var(--md-sys-color-surface-container-highest);
+  color: var(--md-sys-color-primary);
+}
+
 /* Уведомления */
 .md-error-banner {
   margin: 0;
@@ -452,7 +517,12 @@ button:disabled {
   gap: 10px;
 }
 
-/* Чипы, списки и FAB на Dashboard */
+/* Чипы, списки и фиксированный FAB на Dashboard */
+.dashboard-screen {
+  padding-top: calc(12px + env(safe-area-inset-top));
+  padding-bottom: calc(96px + env(safe-area-inset-bottom));
+}
+
 .chips-wrap {
   display: flex;
   flex-wrap: wrap;
@@ -553,20 +623,11 @@ button:disabled {
   font-size: var(--md-sys-typescale-label-medium-size);
 }
 
-.dashboard-screen {
-  padding-bottom: 84px;
-}
-
-.fab-dock {
-  position: sticky;
-  bottom: max(14px, env(safe-area-inset-bottom));
-  display: flex;
-  justify-content: flex-end;
-  pointer-events: none;
-}
-
 .md-fab {
-  pointer-events: auto;
+  position: fixed;
+  right: 16px;
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  z-index: 20;
   min-height: 56px;
   padding: 0 22px;
   border-radius: var(--md-sys-shape-corner-large-increased);
@@ -577,12 +638,14 @@ button:disabled {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+  box-shadow: var(--md-sys-fab-shadow);
 }
 
 /* Быстрый ввод одной рукой (QuickAddScreen) */
 .quick-add-screen {
-  min-height: calc(100dvh - max(12px, env(safe-area-inset-top)) - max(18px, env(safe-area-inset-bottom)));
+  min-height: 100dvh;
+  padding-top: calc(12px + env(safe-area-inset-top));
+  padding-bottom: calc(20px + env(safe-area-inset-bottom));
 }
 
 .quick-add-form {
@@ -670,7 +733,12 @@ button:disabled {
   background-color: var(--md-sys-color-surface-container-highest);
 }
 
-/* Настройки участников */
+/* Настройки и участники */
+.settings-screen {
+  padding-top: calc(12px + env(safe-area-inset-top));
+  padding-bottom: calc(28px + env(safe-area-inset-bottom));
+}
+
 .member-row {
   display: flex;
   align-items: flex-end;

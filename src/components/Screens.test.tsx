@@ -1,9 +1,11 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CATEGORIES } from '../hooks/useBudget';
+import { LIGHT_QR_PALETTE } from '../lib/qr-geometry';
 import type { BudgetSettingsPayload, DecryptedTransaction } from '../types/budget';
 import { CategoryIcon } from './CategoryIcon';
 import { DashboardScreen } from './DashboardScreen';
+import { ExpressiveQrCode } from './ExpressiveQrCode';
 import { QuickAddScreen } from './QuickAddScreen';
 import { SettingsScreen } from './SettingsScreen';
 
@@ -40,12 +42,13 @@ describe('CategoryIcon', () => {
 });
 
 describe('DashboardScreen', () => {
-  it('renders clean empty state and month header without duplicate app title', () => {
+  it('renders clean empty state, gear icon, sync indicator, and month header', () => {
     const html = renderToStaticMarkup(
       <DashboardScreen
         transactions={[]}
         settings={sampleSettings}
         busy={false}
+        isSyncing
         errorMessage={null}
         onAddClick={() => undefined}
         onSettingsClick={() => undefined}
@@ -57,8 +60,10 @@ describe('DashboardScreen', () => {
     expect(html).not.toContain('Семейный бюджет');
     expect(html).toContain('Потрачено');
     expect(html).toContain('Пока нет трат');
+    expect(html).toContain('Синхронизация');
     expect(html).toContain('aria-label="Обновить данные"');
     expect(html).toContain('aria-label="Настройки"');
+    expect(html).toContain('data-icon="settings"');
     expect(html).toContain('/день · ');
   });
 
@@ -82,7 +87,7 @@ describe('DashboardScreen', () => {
 });
 
 describe('QuickAddScreen', () => {
-  it('renders clean placeholders and unified save button', () => {
+  it('renders clean placeholders, enterKeyHint done, and unified save button', () => {
     const html = renderToStaticMarkup(
       <QuickAddScreen
         categories={DEFAULT_CATEGORIES}
@@ -95,28 +100,46 @@ describe('QuickAddScreen', () => {
 
     expect(html).toContain('placeholder="Магазин"');
     expect(html).toContain('placeholder="Заметка"');
+    expect(html).toContain('enterKeyHint="done"');
     expect(html).toContain('>Сохранить<');
     expect(html).toContain('data-category-icon="groceries"');
   });
 });
 
 describe('SettingsScreen', () => {
-  it('renders member delete buttons and clean device key copy', () => {
+  it('renders theme segmented control, member delete buttons, and clean device key copy', () => {
     const html = renderToStaticMarkup(
       <SettingsScreen
         settings={sampleSettings}
         transactions={sampleTransactions}
         busy={false}
+        themePreference="auto"
+        onChangeTheme={() => undefined}
         onSave={async () => undefined}
         onLockVault={async () => undefined}
         onBack={() => undefined}
       />,
     );
 
+    expect(html).toContain('Оформление');
+    expect(html).toContain('Авто');
+    expect(html).toContain('Светлая');
+    expect(html).toContain('Темная');
     expect(html).toContain('placeholder="Имя"');
     expect(html).toContain('aria-label="Удалить участника 1001"');
     expect(html).toContain('aria-label="Удалить участника 1002"');
     expect(html).toContain('Ключ на устройстве');
     expect(html).toContain('Сбросит ключ на этом устройстве. Данные семьи сохранятся.');
+  });
+});
+
+describe('ExpressiveQrCode with app theme', () => {
+  it('defaults to light surface when resolvedTheme is light', () => {
+    const html = renderToStaticMarkup(
+      <ExpressiveQrCode value="тест-тема" resolvedTheme="light" />,
+    );
+
+    expect(html).toContain('data-qr-theme="light"');
+    expect(html).toContain(`fill="${LIGHT_QR_PALETTE.container}"`);
   });
 });

@@ -1,58 +1,7 @@
 /*
- * Токены Material Design 3 Expressive (Dark AMOLED).
- * Собраны по официальной спецификации M3 с тональной иерархией поверх #000000.
+ * Токены Material Design 3 Expressive (Dark AMOLED и Light).
  */
 :root {
-  color-scheme: dark;
-
-  /* Цветовые роли поверхности и фона (AMOLED) */
-  --md-sys-color-background: #000000;
-  --md-sys-color-on-background: #f2ecfa;
-  --md-sys-color-surface: #000000;
-  --md-sys-color-surface-dim: #000000;
-  --md-sys-color-surface-bright: #2e2d3a;
-  --md-sys-color-surface-container-lowest: #000000;
-  --md-sys-color-surface-container-low: #121216;
-  --md-sys-color-surface-container: #18181e;
-  --md-sys-color-surface-container-high: #1b1b22;
-  --md-sys-color-surface-container-highest: #262530;
-  --md-sys-color-on-surface: #f2ecfa;
-  --md-sys-color-on-surface-variant: #c8c1d4;
-
-  /* Границы и разделители */
-  --md-sys-color-outline: #928b9e;
-  --md-sys-color-outline-variant: #2c2b36;
-
-  /* Выразительные акцентные роли */
-  --md-sys-color-primary: #d0bcff;
-  --md-sys-color-on-primary: #2d1863;
-  --md-sys-color-primary-container: #49338a;
-  --md-sys-color-on-primary-container: #ece2ff;
-
-  --md-sys-color-secondary: #ccc2dc;
-  --md-sys-color-on-secondary: #332d41;
-  --md-sys-color-secondary-container: #1b1b22;
-  --md-sys-color-on-secondary-container: #f2ecfa;
-
-  --md-sys-color-tertiary: #efb8c8;
-  --md-sys-color-on-tertiary: #492532;
-  --md-sys-color-tertiary-container: #633b48;
-  --md-sys-color-on-tertiary-container: #ffd8e4;
-
-  /* Семантика предупреждения и перерасхода */
-  --md-sys-color-warning: #ffb951;
-  --md-sys-color-on-warning: #452b00;
-  --md-sys-color-warning-container: #38270d;
-  --md-sys-color-on-warning-container: #ffddb3;
-
-  --md-sys-color-error: #ffb4ab;
-  --md-sys-color-on-error: #690005;
-  --md-sys-color-error-container: #491216;
-  --md-sys-color-on-error-container: #ffdad6;
-
-  --md-sys-color-success: #9dd49e;
-  --md-sys-color-success-container: #1a361e;
-
   /* Шкала типографики (локальный вариативный шрифт Onest) */
   --md-sys-typescale-font-brand: "Onest Variable", "Onest", -apple-system, BlinkMacSystemFont, sans-serif;
   --md-sys-typescale-font-plain: "Onest Variable", "Onest", -apple-system, BlinkMacSystemFont, sans-serif;
@@ -110,4 +59,107 @@
   --md-sys-motion-easing-expressive: cubic-bezier(0.31, 0.94, 0.34, 1);
   --md-sys-motion-duration-fast: 150ms;
   --md-sys-motion-duration-medium: 240ms;
+}
+
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --md-sys-color-background: #000000;
+  --md-sys-color-on-background: #f2ecfa;
+  --md-sys-color-surface: #000000;
+  --md-sys-color-surface-dim: #000000;
+  --md-sys-color-surface-bright: #2e2d3a;
+  --md-sys-color-surface-container-lowest: #000000;
+  --md-sys-color-surface-container-low: #121216;
+  --md-sys-color-surface-container: #18181e;
+  --md-sys-color-surface-container-high: #1b1b22;
+  --md-sys-color-surface-container-highest: #262530;
+  --md-sys-color-on-surface: #f2ecfa;
+  --md-sys-color-on-surface-variant: #c8c1d4;
+
+  --md-sys-color-outline: #928b9e;
+  --md-sys-color-outline-variant: #2c2b36;
+
+  --md-sys-color-primary: #d0bcff;
+  --md-sys-color-on-primary: #2d1863;
+  --md-sys-color-primary-container: #49338a;
+  --md-sys-color-on-primary-container: #ece2ff;
+
+  --md-sys-color-secondary: #ccc2dc;
+  --md-sys-color-on-secondary: #332d41;
+  --md-sys-color-secondary-container: #1b1b22;
+  --md-sys-color-on-secondary-container: #f2ecfa;
+
+  --md-sys-color-tertiary: #efb8c8;
+  --md-sys-color-on-tertiary: #492532;
+  --md-sys-color-tertiary-container: #633b48;
+  --md-sys-color-on-tertiary-container: #ffd8e4;
+
+  --md-sys-color-warning: #ffb951;
+  --md-sys-color-on-warning: #452b00;
+  --md-sys-color-warning-container: #38270d;
+  --md-sys-color-on-warning-container: #ffddb3;
+
+  --md-sys-color-error: #ffb4ab;
+  --md-sys-color-on-error: #690005;
+  --md-sys-color-error-container: #491216;
+  --md-sys-color-on-error-container: #ffdad6;
+
+  --md-sys-color-success: #9dd49e;
+  --md-sys-color-success-container: #1a361e;
+
+  --md-sys-focus-ring: rgba(208, 188, 255, 0.38);
+  --md-sys-fab-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --md-sys-color-background: #f7f6fb;
+  --md-sys-color-on-background: #18171f;
+  --md-sys-color-surface: #f7f6fb;
+  --md-sys-color-surface-dim: #eceaf4;
+  --md-sys-color-surface-bright: #ffffff;
+  --md-sys-color-surface-container-lowest: #ffffff;
+  --md-sys-color-surface-container-low: #ffffff;
+  --md-sys-color-surface-container: #eceaf4;
+  --md-sys-color-surface-container-high: #eceaf4;
+  --md-sys-color-surface-container-highest: #dfdbec;
+  --md-sys-color-on-surface: #18171f;
+  --md-sys-color-on-surface-variant: #5f5c6e;
+
+  --md-sys-color-outline: #7a7689;
+  --md-sys-color-outline-variant: #e3e0ee;
+
+  --md-sys-color-primary: #5e46b8;
+  --md-sys-color-on-primary: #ffffff;
+  --md-sys-color-primary-container: #e8e0ff;
+  --md-sys-color-on-primary-container: #1f0e5c;
+
+  --md-sys-color-secondary: #5e5a71;
+  --md-sys-color-on-secondary: #ffffff;
+  --md-sys-color-secondary-container: #eceaf4;
+  --md-sys-color-on-secondary-container: #18171f;
+
+  --md-sys-color-tertiary: #7d5260;
+  --md-sys-color-on-tertiary: #ffffff;
+  --md-sys-color-tertiary-container: #ffd8e4;
+  --md-sys-color-on-tertiary-container: #31111d;
+
+  --md-sys-color-warning: #b25e09;
+  --md-sys-color-on-warning: #ffffff;
+  --md-sys-color-warning-container: #ffe8cc;
+  --md-sys-color-on-warning-container: #572b00;
+
+  --md-sys-color-error: #ba1a1a;
+  --md-sys-color-on-error: #ffffff;
+  --md-sys-color-error-container: #ffdad6;
+  --md-sys-color-on-error-container: #410002;
+
+  --md-sys-color-success: #146c2e;
+  --md-sys-color-success-container: #dcf5e0;
+
+  --md-sys-focus-ring: rgba(94, 70, 184, 0.3);
+  --md-sys-fab-shadow: 0 8px 24px rgba(24, 23, 31, 0.16);
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { parseAmountToKopecks, removeMemberEntry } from '../lib/budget-math';
 import { triggerHapticImpact, triggerHapticNotification } from '../lib/telegram';
+import type { ThemePreference } from '../lib/theme';
 import type { BudgetSettingsPayload, DecryptedTransaction } from '../types/budget';
 import { ArrowBackIcon, CloseIcon } from './UiIcons';
 
@@ -8,10 +9,18 @@ interface SettingsScreenProps {
   settings: BudgetSettingsPayload;
   transactions: DecryptedTransaction[];
   busy: boolean;
+  themePreference?: ThemePreference;
+  onChangeTheme?: (preference: ThemePreference) => void;
   onSave: (nextSettings: BudgetSettingsPayload) => Promise<void>;
   onLockVault: () => Promise<void>;
   onBack: () => void;
 }
+
+const THEME_OPTIONS: { value: ThemePreference; label: string }[] = [
+  { value: 'auto', label: 'Авто' },
+  { value: 'light', label: 'Светлая' },
+  { value: 'dark', label: 'Темная' },
+];
 
 function kopecksToInputValue(kopecks: number): string {
   const rubles = Math.floor(kopecks / 100);
@@ -42,11 +51,13 @@ function collectInitialMembers(
   return result;
 }
 
-/** Экран настроек лимита, имен участников и сброса ключа в Material 3 Expressive. */
+/** Экран настроек лимита, темы, имен участников и сброса ключа в Material 3 Expressive. */
 export function SettingsScreen({
   settings,
   transactions,
   busy,
+  themePreference = 'auto',
+  onChangeTheme,
   onSave,
   onLockVault,
   onBack,
@@ -148,6 +159,31 @@ export function SettingsScreen({
         <h1 className="inner-top-title">Настройки</h1>
         <span aria-hidden="true" className="inner-top-spacer" />
       </header>
+
+      <div className="md-expressive-card stack-sm">
+        <h2 className="section-title">Оформление</h2>
+        <div className="md-segmented" role="radiogroup" aria-label="Выбор темы">
+          {THEME_OPTIONS.map((option) => {
+            const active = themePreference === option.value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                className={active ? 'md-segment-btn is-selected' : 'md-segment-btn'}
+                onClick={() => {
+                  triggerHapticImpact('light');
+                  onChangeTheme?.(option.value);
+                }}
+                disabled={busy}
+              >
+                {option.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       <form className="stack" onSubmit={handleSubmit}>
         <div className="md-expressive-card stack-sm">

@@ -1,20 +1,25 @@
 import { useMemo, useState } from 'react';
 import { buildExpressiveQrGeometry, getQrPalette } from '../lib/qr-geometry';
 import { triggerHapticImpact, triggerHapticNotification } from '../lib/telegram';
+import type { ResolvedTheme } from '../lib/theme';
 
 interface ExpressiveQrCodeProps {
   value: string;
   initialLightSurface?: boolean;
+  resolvedTheme?: ResolvedTheme;
 }
 
 /** Кастомный SVG QR-код в стиле Android 17 / Material Design 3 Expressive. */
 export function ExpressiveQrCode({
   value,
-  initialLightSurface = false,
+  initialLightSurface,
+  resolvedTheme = 'dark',
 }: ExpressiveQrCodeProps) {
-  const [lightSurface, setLightSurface] = useState(initialLightSurface);
+  const [manualOverride, setManualOverride] = useState<boolean | null>(null);
   const [copied, setCopied] = useState(false);
 
+  const lightSurface =
+    manualOverride ?? initialLightSurface ?? resolvedTheme === 'light';
   const geometry = useMemo(() => buildExpressiveQrGeometry(value), [value]);
   const palette = getQrPalette(lightSurface);
 
@@ -32,12 +37,12 @@ export function ExpressiveQrCode({
 
   function handleToggleSurface() {
     triggerHapticImpact('light');
-    setLightSurface((prev) => !prev);
+    setManualOverride(!lightSurface);
   }
 
   return (
     <div className="qr-card" data-qr-theme={palette.mode}>
-      <div className="qr-frame" style={{ backgroundColor: palette.backdrop }}>
+      <div className="qr-frame">
         <svg
           className="qr-svg"
           viewBox={`0 0 ${geometry.canvasSize} ${geometry.canvasSize}`}

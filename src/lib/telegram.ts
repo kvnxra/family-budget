@@ -25,8 +25,14 @@ export interface TelegramHapticFeedback {
 export interface TelegramWebApp {
   initData: string;
   initDataUnsafe: TelegramInitDataUnsafe;
+  colorScheme?: 'light' | 'dark';
   ready(): void;
   expand(): void;
+  onEvent?(eventType: 'themeChanged', handler: () => void): void;
+  offEvent?(eventType: 'themeChanged', handler: () => void): void;
+  setHeaderColor?(color: string): void;
+  setBackgroundColor?(color: string): void;
+  setBottomBarColor?(color: string): void;
   HapticFeedback?: TelegramHapticFeedback;
 }
 
@@ -56,6 +62,42 @@ export function getTelegramInitData(): string {
   return typeof devInitData === 'string' ? devInitData : '';
 }
 
+/** Возвращает текущую цветовую схему Telegram WebApp или `null`, если она недоступна. */
+export function getTelegramColorScheme(): 'light' | 'dark' | null {
+  const scheme = getWebApp()?.colorScheme;
+  return scheme === 'light' || scheme === 'dark' ? scheme : null;
+}
+
+/** Синхронизирует цвета шапки, фона и нижней панели Telegram с текущей темой. */
+export function applyTelegramThemeColors(theme: 'light' | 'dark'): void {
+  const webApp = getWebApp();
+  if (!webApp) {
+    return;
+  }
+
+  const hex = theme === 'light' ? '#F7F6FB' : '#000000';
+  try {
+    webApp.setHeaderColor?.(hex);
+    webApp.setBackgroundColor?.(hex);
+    webApp.setBottomBarColor?.(hex);
+  } catch {
+    // Старые клиенты Telegram могут не поддерживать часть цветовых методов.
+  }
+}
+
+/** Подписывается на событие `themeChanged` Telegram WebApp и возвращает функцию отписки. */
+export function subscribeTelegramThemeChange(handler: () => void): () => void {
+  const webApp = getWebApp();
+  if (!webApp?.onEvent) {
+    return () => undefined;
+  }
+
+  webApp.onEvent('themeChanged', handler);
+  return () => {
+    webApp.offEvent?.('themeChanged', handler);
+  };
+}
+
 /** Сообщает клиенту Telegram о готовности приложения и раскрывает WebApp на всю высоту. */
 export function initTelegramWebApp(): TelegramWebApp | null {
   const webApp = getWebApp();
@@ -65,6 +107,10 @@ export function initTelegramWebApp(): TelegramWebApp | null {
 
   webApp.ready();
   webApp.expand();
+  const scheme = getTelegramColorScheme();
+  if (scheme) {
+    applyTelegramThemeColors(scheme);
+  }
   return webApp;
 }
 

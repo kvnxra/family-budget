@@ -9,6 +9,7 @@ interface DashboardScreenProps {
   transactions: DecryptedTransaction[];
   settings: BudgetSettingsPayload;
   busy: boolean;
+  isSyncing?: boolean;
   errorMessage: string | null;
   onAddClick: () => void;
   onSettingsClick: () => void;
@@ -54,6 +55,7 @@ export function DashboardScreen({
   transactions,
   settings,
   busy,
+  isSyncing = false,
   errorMessage,
   onAddClick,
   onSettingsClick,
@@ -74,19 +76,27 @@ export function DashboardScreen({
   return (
     <section className="screen dashboard-screen">
       <header className="top-bar">
-        <h1 className="top-bar-title">{formatMonthHeading(now)}</h1>
+        <div className="row">
+          <h1 className="top-bar-title">{formatMonthHeading(now)}</h1>
+          {isSyncing && (
+            <span className="sync-pill" aria-live="polite">
+              Синхронизация
+            </span>
+          )}
+        </div>
         <div className="row">
           <button
             type="button"
             className="md-icon-btn"
             aria-label="Обновить данные"
+            aria-busy={isSyncing}
             onClick={() => {
               triggerHapticImpact('light');
               void onRefresh();
             }}
-            disabled={busy}
+            disabled={busy || isSyncing}
           >
-            <RefreshIcon size={20} />
+            <RefreshIcon size={20} className={isSyncing ? 'is-spinning' : undefined} />
           </button>
           <button
             type="button"
@@ -259,20 +269,18 @@ export function DashboardScreen({
         </div>
       </section>
 
-      <div className="fab-dock">
-        <button
-          type="button"
-          className="md-fab"
-          onClick={() => {
-            triggerHapticImpact('light');
-            onAddClick();
-          }}
-          disabled={busy}
-        >
-          <PlusIcon size={20} />
-          <span>Новая трата</span>
-        </button>
-      </div>
+      <button
+        type="button"
+        className="md-fab"
+        onClick={() => {
+          triggerHapticImpact('light');
+          onAddClick();
+        }}
+        disabled={busy}
+      >
+        <PlusIcon size={20} />
+        <span>Новая трата</span>
+      </button>
     </section>
   );
 }

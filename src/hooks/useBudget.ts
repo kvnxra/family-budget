@@ -16,7 +16,15 @@ import {
   encryptPayload,
   generateSalt,
 } from '../lib/crypto';
-import { clearVaultKey, loadVaultKey, saveVaultKey } from '../lib/keystore';
+import {
+  clearEncryptedSnapshot,
+  clearVaultKey,
+  loadEncryptedSnapshot,
+  loadVaultKey,
+  saveEncryptedSnapshot,
+  saveVaultKey,
+  type EncryptedSnapshot,
+} from '../lib/keystore';
 import { initTelegramWebApp, triggerHapticNotification } from '../lib/telegram';
 import type {
   ApiTransactionRecord,
@@ -66,6 +74,21 @@ async function decryptRecords(
   );
 }
 
+async function decryptSnapshot(
+  key: CryptoKey,
+  snapshot: EncryptedSnapshot,
+): Promise<{
+  nextSettings: BudgetSettingsPayload;
+  decryptedTransactions: DecryptedTransaction[];
+}> {
+  const nextSettings = snapshot.settingsEnvelope
+    ? await decryptPayload<BudgetSettingsPayload>(key, snapshot.settingsEnvelope)
+    : DEFAULT_SETTINGS;
+
+  const decryptedTransactions = await decryptRecords(key, snapshot.transactions);
+  return { nextSettings, decryptedTransactions };
+}
+
 function sortByCreatedDesc(items: DecryptedTransaction[]): DecryptedTransaction[] {
   return [...items].sort((a, b) =>
     a.created_at > b.created_at ? -1 : a.created_at < b.created_at ? 1 : 0,
@@ -79,6 +102,7 @@ export interface SetupOptions {
 export interface UseBudgetResult {
   status: BudgetStatus;
   busy: boolean;
+  isSyncing: boolean;
   errorMessage: string | null;
   settings: BudgetSettingsPayload;
   transactions: DecryptedTransaction[];
@@ -101,6 +125,7 @@ export interface UseBudgetResult {
 export function useBudget(): UseBudgetResult {
   const [status, setStatus] = useState<BudgetStatus>('loading');
   const [busy, setBusy] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [settings, setSettings] = useState<BudgetSettingsPayload>(DEFAULT_SETTINGS);
   const [transactions, setTransactions] = useState<DecryptedTransaction[]>([]);
@@ -108,19 +133,23 @@ export function useBudget(): UseBudgetResult {
 
   const vaultKeyRef = useRef<CryptoKey | null>(null);
   const kdfSaltRef = useRef<string | null>(null);
+  const snapshotRef = useRef<EncryptedSnapshot | null>(null);
 
-  const fetchAndDecryptAll = useCallback(async (key: CryptoKey) => {
+  const fetchAndDecryptAll = useCallback(async (key: CryptoKey, kdfSalt: string) => {
     const [encryptedSettings, records] = await Promise.all([
       getSettings(),
       listTransactions(),
     ]);
 
-    const nextSettings = encryptedSettings
-      ? await decryptPayload<BudgetSettingsPayload>(key, encryptedSettings)
-      : DEFAULT_SETTINGS;
-
-    const decryptedTransactions = await decryptRecords(key, records);
-    return { nextSettings, decryptedTransactions };
+    const snapshot: EncryptedSnapshot = {
+      kdfSalt,
+      settingsEnvelope: encryptedSettings,
+      transactions: records,
+    };
+    const decrypted = await decryptSnapshot(key, snapshot);
+    await saveEncryptedSnapshot(snapshot);
+    snapshotRef.current = snapshot;
+    return decrypted;
   }, []);
 
   const applyServerError = useCallback((error: unknown, fallbackMessage: string) => {
@@ -143,10 +172,42 @@ export function useBudget(): UseBudgetResult {
 
     async function bootstrap() {
       setStatus('loading');
+      setIsSyncing(false);
       setErrorMessage(null);
       initTelegramWebApp();
 
+      let renderedFromCache = false;
+
       try {
+        const [saved, cachedSnapshot] = await Promise.all([
+          loadVaultKey(),
+          loadEncryptedSnapshot(),
+        ]);
+        if (cancelled) {
+          return;
+        }
+
+        if (saved && cachedSnapshot && saved.salt === cachedSnapshot.kdfSalt) {
+          try {
+            const cached = await decryptSnapshot(saved.key, cachedSnapshot);
+            if (cancelled) {
+              return;
+            }
+            vaultKeyRef.current = saved.key;
+            kdfSaltRef.current = saved.salt;
+            snapshotRef.current = cachedSnapshot;
+            setSettings(cached.nextSettings);
+            setTransactions(cached.decryptedTransactions);
+            setStatus('ready');
+            setIsSyncing(true);
+            renderedFromCache = true;
+          } catch (cacheError) {
+            if (cacheError instanceof DecryptionError) {
+              await clearEncryptedSnapshot();
+            }
+          }
+        }
+
         const vault = await getVault();
         if (cancelled) {
           return;
@@ -159,22 +220,21 @@ export function useBudget(): UseBudgetResult {
           }
           vaultKeyRef.current = null;
           kdfSaltRef.current = null;
+          snapshotRef.current = null;
           setSettings(DEFAULT_SETTINGS);
           setTransactions([]);
+          setIsSyncing(false);
           setStatus('setup');
           return;
         }
 
         kdfSaltRef.current = vault.kdfSalt;
-        const saved = await loadVaultKey();
-        if (cancelled) {
-          return;
-        }
 
         if (saved && saved.salt === vault.kdfSalt) {
           try {
             const { nextSettings, decryptedTransactions } = await fetchAndDecryptAll(
               saved.key,
+              vault.kdfSalt,
             );
             if (cancelled) {
               return;
@@ -182,6 +242,7 @@ export function useBudget(): UseBudgetResult {
             vaultKeyRef.current = saved.key;
             setSettings(nextSettings);
             setTransactions(decryptedTransactions);
+            setIsSyncing(false);
             setStatus('ready');
             return;
           } catch (error) {
@@ -191,6 +252,8 @@ export function useBudget(): UseBudgetResult {
             if (error instanceof DecryptionError) {
               await clearVaultKey();
               vaultKeyRef.current = null;
+              snapshotRef.current = null;
+              setIsSyncing(false);
               setErrorMessage('Сохраненный ключ не подходит, введите семейную фразу заново');
               setStatus('unlock');
               return;
@@ -199,9 +262,25 @@ export function useBudget(): UseBudgetResult {
           }
         }
 
+        if (renderedFromCache) {
+          await clearVaultKey();
+          vaultKeyRef.current = null;
+          snapshotRef.current = null;
+        }
+        setIsSyncing(false);
         setStatus('unlock');
       } catch (error) {
         if (cancelled) {
+          return;
+        }
+        setIsSyncing(false);
+        if (renderedFromCache) {
+          if (error instanceof ApiError && error.status === 403) {
+            setStatus('forbidden');
+          }
+          setErrorMessage(
+            error instanceof Error ? error.message : 'Не удалось синхронизировать данные',
+          );
           return;
         }
         applyServerError(error, 'Не удалось подключиться к серверу бюджета');
@@ -247,11 +326,19 @@ export function useBudget(): UseBudgetResult {
           categories: DEFAULT_CATEGORIES,
         };
         const encryptedSettings = await encryptPayload(key, initialSettings);
-        await putSettings(encryptedSettings);
+        const savedSettings = await putSettings(encryptedSettings);
         await saveVaultKey(key, salt);
+
+        const initialSnapshot: EncryptedSnapshot = {
+          kdfSalt: salt,
+          settingsEnvelope: savedSettings,
+          transactions: [],
+        };
+        await saveEncryptedSnapshot(initialSnapshot);
 
         vaultKeyRef.current = key;
         kdfSaltRef.current = salt;
+        snapshotRef.current = initialSnapshot;
         setSettings(initialSettings);
         setTransactions([]);
         triggerHapticNotification('success');
@@ -302,7 +389,10 @@ export function useBudget(): UseBudgetResult {
         }
 
         const key = await deriveKey(passphrase, salt);
-        const { nextSettings, decryptedTransactions } = await fetchAndDecryptAll(key);
+        const { nextSettings, decryptedTransactions } = await fetchAndDecryptAll(
+          key,
+          salt,
+        );
 
         await saveVaultKey(key, salt);
         vaultKeyRef.current = key;
@@ -349,6 +439,16 @@ export function useBudget(): UseBudgetResult {
         created_at: record.created_at,
       };
       setTransactions((prev) => sortByCreatedDesc([added, ...prev]));
+
+      if (snapshotRef.current) {
+        const nextSnapshot: EncryptedSnapshot = {
+          ...snapshotRef.current,
+          transactions: [record, ...snapshotRef.current.transactions],
+        };
+        snapshotRef.current = nextSnapshot;
+        await saveEncryptedSnapshot(nextSnapshot);
+      }
+
       triggerHapticNotification('success');
     } catch (error) {
       triggerHapticNotification('error');
@@ -364,6 +464,16 @@ export function useBudget(): UseBudgetResult {
     try {
       await deleteTransaction(id);
       setTransactions((prev) => prev.filter((item) => item.id !== id));
+
+      if (snapshotRef.current) {
+        const nextSnapshot: EncryptedSnapshot = {
+          ...snapshotRef.current,
+          transactions: snapshotRef.current.transactions.filter((item) => item.id !== id),
+        };
+        snapshotRef.current = nextSnapshot;
+        await saveEncryptedSnapshot(nextSnapshot);
+      }
+
       triggerHapticNotification('success');
     } catch (error) {
       triggerHapticNotification('error');
@@ -388,8 +498,18 @@ export function useBudget(): UseBudgetResult {
     setErrorMessage(null);
     try {
       const envelope = await encryptPayload(key, nextSettings);
-      await putSettings(envelope);
+      const saved = await putSettings(envelope);
       setSettings(nextSettings);
+
+      if (snapshotRef.current) {
+        const nextSnapshot: EncryptedSnapshot = {
+          ...snapshotRef.current,
+          settingsEnvelope: saved,
+        };
+        snapshotRef.current = nextSnapshot;
+        await saveEncryptedSnapshot(nextSnapshot);
+      }
+
       triggerHapticNotification('success');
     } catch (error) {
       triggerHapticNotification('error');
@@ -401,14 +521,15 @@ export function useBudget(): UseBudgetResult {
 
   const refresh = useCallback(async () => {
     const key = vaultKeyRef.current;
-    if (!key) {
+    const salt = kdfSaltRef.current;
+    if (!key || !salt) {
       return;
     }
 
-    setBusy(true);
+    setIsSyncing(true);
     setErrorMessage(null);
     try {
-      const { nextSettings, decryptedTransactions } = await fetchAndDecryptAll(key);
+      const { nextSettings, decryptedTransactions } = await fetchAndDecryptAll(key, salt);
       setSettings(nextSettings);
       setTransactions(decryptedTransactions);
     } catch (error) {
@@ -416,22 +537,30 @@ export function useBudget(): UseBudgetResult {
       if (error instanceof DecryptionError) {
         await clearVaultKey();
         vaultKeyRef.current = null;
+        snapshotRef.current = null;
         setStatus('unlock');
         setErrorMessage('Ключ больше не подходит к данным, введите фразу заново');
         return;
       }
-      applyServerError(error, 'Не удалось обновить данные');
+      if (error instanceof ApiError && error.status === 403) {
+        setStatus('forbidden');
+      }
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Не удалось обновить данные',
+      );
     } finally {
-      setBusy(false);
+      setIsSyncing(false);
     }
-  }, [applyServerError, fetchAndDecryptAll]);
+  }, [fetchAndDecryptAll]);
 
   const lockVault = useCallback(async () => {
     await clearVaultKey();
     vaultKeyRef.current = null;
+    snapshotRef.current = null;
     setTransactions([]);
     setSettings(DEFAULT_SETTINGS);
     setErrorMessage(null);
+    setIsSyncing(false);
     setStatus('unlock');
   }, []);
 
@@ -442,6 +571,7 @@ export function useBudget(): UseBudgetResult {
   return {
     status,
     busy,
+    isSyncing,
     errorMessage,
     settings,
     transactions,

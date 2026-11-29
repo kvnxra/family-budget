@@ -1,6 +1,8 @@
 import type { ApiTransactionRecord, EncryptedEnvelope } from '../types/budget';
 import { getTelegramInitData } from './telegram';
 
+export const REQUEST_TIMEOUT_MS = 10_000;
+
 /** Ответ GET /api/vault и POST /api/vault/init. */
 export interface VaultStateResponse {
   initialized: boolean;
@@ -59,13 +61,37 @@ async function performRequest(path: string, init: RequestInit = {}): Promise<Res
     headers.set('Content-Type', 'application/json');
   }
 
+  const controller = new AbortController();
+  let timedOut = false;
+  const timeoutId = globalThis.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, REQUEST_TIMEOUT_MS);
+
+  const callerSignal = init.signal;
+  const onCallerAbort = () => controller.abort();
+  if (callerSignal) {
+    if (callerSignal.aborted) {
+      controller.abort();
+    } else {
+      callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+    }
+  }
+
   try {
     return await fetch(`${baseUrl}${path}`, {
       ...init,
       headers,
+      signal: controller.signal,
     });
   } catch (error) {
+    if (timedOut) {
+      throw new ApiError(0, 'Сеть отвечает слишком долго', { cause: error });
+    }
     throw new ApiError(0, 'Сетевая ошибка при обращении к серверу', { cause: error });
+  } finally {
+    globalThis.clearTimeout(timeoutId);
+    callerSignal?.removeEventListener('abort', onCallerAbort);
   }
 }
 
