@@ -135,7 +135,7 @@ export function calculateMonthlySummary(
       return {
         categoryId,
         label: meta?.label ?? categoryId,
-        icon: meta?.icon ?? '📦',
+        icon: meta?.icon ?? categoryId,
         total: stats.total,
         count: stats.count,
       };
@@ -222,4 +222,14 @@ export function suggestMerchants(
     .sort(([, a], [, b]) => b.count - a.count || b.latestTimestamp - a.latestTimestamp)
     .slice(0, limit)
     .map(([, entry]) => entry.displayName);
+}
+
+/** Удаляет участника из словаря локальных имен без мутации исходного объекта. */
+export function removeMemberEntry(
+  members: Record<string, string>,
+  tgId: string,
+): Record<string, string> {
+  const next = { ...members };
+  delete next[tgId];
+  return next;
 }

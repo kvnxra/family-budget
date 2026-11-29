@@ -4,6 +4,7 @@ import {
   calculateMonthlySummary,
   formatRubles,
   parseAmountToKopecks,
+  removeMemberEntry,
   suggestMerchants,
 } from './budget-math';
 
@@ -59,8 +60,8 @@ describe('calculateMonthlySummary', () => {
   const settings: BudgetSettingsPayload = {
     monthlyLimit: 100_000, // 1 000 ₽
     categories: [
-      { id: 'groceries', label: 'Продукты', icon: '🛒' },
-      { id: 'cafe', label: 'Кафе', icon: '☕' },
+      { id: 'groceries', label: 'Продукты', icon: 'groceries' },
+      { id: 'cafe', label: 'Кафе', icon: 'cafe' },
     ],
     memberNames: {
       '1001': 'Мама',
@@ -74,6 +75,7 @@ describe('calculateMonthlySummary', () => {
         id: '1',
         amount: 30_000,
         category: 'groceries',
+        merchant: '',
         author_tg_id: 1001,
         spentAt: '2026-11-10T10:00:00',
       }),
@@ -104,14 +106,14 @@ describe('calculateMonthlySummary', () => {
       {
         categoryId: 'groceries',
         label: 'Продукты',
-        icon: '🛒',
+        icon: 'groceries',
         total: 30_000,
         count: 1,
       },
       {
         categoryId: 'cafe',
         label: 'Кафе',
-        icon: '☕',
+        icon: 'cafe',
         total: 25_050,
         count: 1,
       },
@@ -161,9 +163,21 @@ describe('suggestMerchants', () => {
     ]);
   });
 
-  it('filters Cyrillic merchant names case-insensitively', () => {
-    expect(suggestMerchants(transactions, 'пЯт', 5)).toEqual(['Пятерочка']);
-    expect(suggestMerchants(transactions, 'ВКУС', 5)).toEqual(['ВкусВилл']);
-    expect(suggestMerchants(transactions, 'пере', 5)).toEqual(['Перекресток']);
+  it('filters Cyrillic merchant names case-insensitively and ignores empty merchants', () => {
+    const withEmpty = [...transactions, makeTx({ id: '8', merchant: '' })];
+    expect(suggestMerchants(withEmpty, 'пЯт', 5)).toEqual(['Пятерочка']);
+    expect(suggestMerchants(withEmpty, 'ВКУС', 5)).toEqual(['ВкусВилл']);
+    expect(suggestMerchants(withEmpty, 'пере', 5)).toEqual(['Перекресток']);
+    expect(suggestMerchants(withEmpty, '', 10)).not.toContain('');
+  });
+});
+
+describe('removeMemberEntry', () => {
+  it('removes a member by telegram_id without mutating the original map', () => {
+    const initial = { '1001': 'Мама', '1002': 'Папа' };
+    const updated = removeMemberEntry(initial, '1002');
+
+    expect(updated).toEqual({ '1001': 'Мама' });
+    expect(initial).toEqual({ '1001': 'Мама', '1002': 'Папа' });
   });
 });

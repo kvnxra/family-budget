@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react';
-import { parseAmountToKopecks } from '../lib/budget-math';
+import { useEffect, useState, type FormEvent } from 'react';
+import { parseAmountToKopecks, removeMemberEntry } from '../lib/budget-math';
 import { triggerHapticImpact, triggerHapticNotification } from '../lib/telegram';
 import type { BudgetSettingsPayload, DecryptedTransaction } from '../types/budget';
+import { ArrowBackIcon, CloseIcon } from './UiIcons';
 
 interface SettingsScreenProps {
   settings: BudgetSettingsPayload;
@@ -62,6 +63,14 @@ export function SettingsScreen({
   const [savedNotice, setSavedNotice] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
 
+  useEffect(() => {
+    if (!savedNotice) {
+      return;
+    }
+    const timer = window.setTimeout(() => setSavedNotice(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [savedNotice]);
+
   function handleAddMember() {
     triggerHapticImpact('light');
     const trimmedId = newTgId.trim();
@@ -77,6 +86,11 @@ export function SettingsScreen({
     }));
     setNewTgId('');
     setNewMemberName('');
+  }
+
+  function handleDeleteMember(tgId: string) {
+    triggerHapticImpact('light');
+    setMemberNames((prev) => removeMemberEntry(prev, tgId));
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -118,20 +132,21 @@ export function SettingsScreen({
 
   return (
     <section className="screen settings-screen">
-      <header className="top-bar">
+      <header className="inner-top-bar">
         <button
           type="button"
-          className="md-tonal-pill-btn"
+          className="md-icon-btn"
+          aria-label="Назад"
           onClick={() => {
             triggerHapticImpact('light');
             onBack();
           }}
           disabled={busy}
         >
-          Назад
+          <ArrowBackIcon size={20} />
         </button>
-        <h1 className="top-bar-title">Настройки</h1>
-        <span aria-hidden="true" className="top-bar-spacer" />
+        <h1 className="inner-top-title">Настройки</h1>
+        <span aria-hidden="true" className="inner-top-spacer" />
       </header>
 
       <form className="stack" onSubmit={handleSubmit}>
@@ -140,7 +155,7 @@ export function SettingsScreen({
           <label className="md-field">
             <span className="md-field-label">Бюджет на календарный месяц (₽)</span>
             <input
-              className="md-input"
+              className="md-input tabular-nums"
               type="text"
               inputMode="decimal"
               value={limitInput}
@@ -157,47 +172,64 @@ export function SettingsScreen({
               Добавьте Telegram ID, чтобы отображать имена вместо числовых ID.
             </p>
           ) : (
-            memberIds.map((tgId) => (
-              <label key={tgId} className="md-field">
-                <span className="md-field-label">Telegram ID {tgId}</span>
-                <input
-                  className="md-input"
-                  type="text"
-                  value={memberNames[tgId] ?? ''}
-                  onChange={(event) =>
-                    setMemberNames((prev) => ({
-                      ...prev,
-                      [tgId]: event.target.value,
-                    }))
-                  }
-                  placeholder="Мама или Папа"
-                  disabled={busy}
-                />
-              </label>
-            ))
+            <div className="stack-sm">
+              {memberIds.map((tgId) => (
+                <div key={tgId} className="member-row">
+                  <label className="md-field member-input-field">
+                    <span className="md-field-label">ID {tgId}</span>
+                    <input
+                      className="md-input"
+                      type="text"
+                      value={memberNames[tgId] ?? ''}
+                      onChange={(event) =>
+                        setMemberNames((prev) => ({
+                          ...prev,
+                          [tgId]: event.target.value,
+                        }))
+                      }
+                      placeholder="Имя"
+                      disabled={busy}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="md-icon-btn member-delete-btn"
+                    aria-label={`Удалить участника ${tgId}`}
+                    onClick={() => handleDeleteMember(tgId)}
+                    disabled={busy}
+                  >
+                    <CloseIcon size={18} />
+                  </button>
+                </div>
+              ))}
+            </div>
           )}
 
-          <div className="row">
-            <input
-              className="md-input"
-              type="text"
-              inputMode="numeric"
-              value={newTgId}
-              onChange={(event) => setNewTgId(event.target.value)}
-              placeholder="Telegram ID"
-              disabled={busy}
-            />
-            <input
-              className="md-input"
-              type="text"
-              value={newMemberName}
-              onChange={(event) => setNewMemberName(event.target.value)}
-              placeholder="Имя"
-              disabled={busy}
-            />
+          <div className="add-member-form">
+            <div className="add-member-inputs">
+              <input
+                className="md-input"
+                type="text"
+                inputMode="numeric"
+                value={newTgId}
+                onChange={(event) => setNewTgId(event.target.value)}
+                placeholder="Telegram ID"
+                aria-label="Telegram ID"
+                disabled={busy}
+              />
+              <input
+                className="md-input"
+                type="text"
+                value={newMemberName}
+                onChange={(event) => setNewMemberName(event.target.value)}
+                placeholder="Имя"
+                aria-label="Имя участника"
+                disabled={busy}
+              />
+            </div>
             <button
               type="button"
-              className="md-tonal-btn"
+              className="md-tonal-btn add-member-submit"
               onClick={handleAddMember}
               disabled={busy}
             >
@@ -211,17 +243,20 @@ export function SettingsScreen({
             {error}
           </p>
         )}
-        {savedNotice && <p className="md-success-banner">Настройки сохранены.</p>}
 
-        <button type="submit" className="md-filled-btn" disabled={busy}>
-          {busy ? 'Сохраняем...' : 'Сохранить настройки'}
+        <button
+          type="submit"
+          className={savedNotice ? 'md-filled-btn is-saved' : 'md-filled-btn'}
+          disabled={busy}
+        >
+          {busy ? 'Сохраняем...' : savedNotice ? 'Сохранено' : 'Сохранить'}
         </button>
       </form>
 
       <div className="md-expressive-card stack-sm">
-        <h2 className="section-title">Безопасность устройства</h2>
+        <h2 className="section-title">Ключ на устройстве</h2>
         <p className="body-muted">
-          Удаляет локальный ключ из памяти браузера и IndexedDB без удаления данных семьи.
+          Сбросит ключ на этом устройстве. Данные семьи сохранятся.
         </p>
 
         {confirmReset ? (
@@ -236,7 +271,7 @@ export function SettingsScreen({
               }}
               disabled={busy}
             >
-              Подтвердить сброс ключа
+              Подтвердить сброс
             </button>
             <button
               type="button"

@@ -35,13 +35,13 @@ export type BudgetStatus =
   | 'error';
 
 export const DEFAULT_CATEGORIES: BudgetCategory[] = [
-  { id: 'groceries', label: 'Продукты', icon: '🛒' },
-  { id: 'home', label: 'Дом и ЖКХ', icon: '🏠' },
-  { id: 'transport', label: 'Транспорт', icon: '🚌' },
-  { id: 'pharmacy', label: 'Аптека', icon: '💊' },
-  { id: 'clothes', label: 'Одежда', icon: '👕' },
-  { id: 'cafe', label: 'Кафе', icon: '☕' },
-  { id: 'other', label: 'Разное', icon: '📦' },
+  { id: 'groceries', label: 'Продукты', icon: 'groceries' },
+  { id: 'home', label: 'Дом и ЖКХ', icon: 'home' },
+  { id: 'transport', label: 'Транспорт', icon: 'transport' },
+  { id: 'pharmacy', label: 'Аптека', icon: 'pharmacy' },
+  { id: 'clothes', label: 'Одежда', icon: 'clothes' },
+  { id: 'cafe', label: 'Кафе', icon: 'cafe' },
+  { id: 'other', label: 'Разное', icon: 'other' },
 ];
 
 const DEFAULT_SETTINGS: BudgetSettingsPayload = {

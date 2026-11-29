@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { calculateMonthlySummary, formatRubles } from '../lib/budget-math';
 import { triggerHapticImpact } from '../lib/telegram';
 import type { BudgetSettingsPayload, DecryptedTransaction } from '../types/budget';
+import { CategoryIcon } from './CategoryIcon';
+import { PlusIcon, RefreshIcon, SettingsIcon } from './UiIcons';
 
 interface DashboardScreenProps {
   transactions: DecryptedTransaction[];
@@ -12,6 +14,12 @@ interface DashboardScreenProps {
   onSettingsClick: () => void;
   onRefresh: () => Promise<void>;
   onDeleteTransaction: (id: string) => Promise<void>;
+}
+
+function formatMonthHeading(date: Date): string {
+  const monthName = date.toLocaleDateString('ru-RU', { month: 'long' });
+  const capitalized = monthName.charAt(0).toUpperCase() + monthName.slice(1);
+  return `${capitalized} ${date.getFullYear()}`;
 }
 
 function formatShortDate(iso: string): string {
@@ -53,8 +61,9 @@ export function DashboardScreen({
   onDeleteTransaction,
 }: DashboardScreenProps) {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [now] = useState(() => new Date());
 
-  const summary = calculateMonthlySummary(transactions, settings);
+  const summary = calculateMonthlySummary(transactions, settings, now);
   const categoryMap = new Map(settings.categories.map((cat) => [cat.id, cat]));
   const progressTone = getLimitProgressTone(summary.totalSpent, settings.monthlyLimit);
   const progressPercent =
@@ -65,38 +74,40 @@ export function DashboardScreen({
   return (
     <section className="screen dashboard-screen">
       <header className="top-bar">
-        <h1 className="top-bar-title">Семейный бюджет</h1>
+        <h1 className="top-bar-title">{formatMonthHeading(now)}</h1>
         <div className="row">
           <button
             type="button"
-            className="md-tonal-pill-btn"
+            className="md-icon-btn"
+            aria-label="Обновить данные"
             onClick={() => {
               triggerHapticImpact('light');
               void onRefresh();
             }}
             disabled={busy}
           >
-            Обновить
+            <RefreshIcon size={20} />
           </button>
           <button
             type="button"
-            className="md-tonal-pill-btn"
+            className="md-icon-btn"
+            aria-label="Настройки"
             onClick={() => {
               triggerHapticImpact('light');
               onSettingsClick();
             }}
             disabled={busy}
           >
-            Настройки
+            <SettingsIcon size={20} />
           </button>
         </div>
       </header>
 
       <div className="md-hero-card">
         <div className="row space-between">
-          <span className="label-muted">Потрачено в этом месяце</span>
-          <span className={`daily-badge tone-${progressTone}`}>
-            {formatRubles(summary.dailyAllowance)} / день · {summary.remainingDays} дн.
+          <span className="label-muted">Потрачено</span>
+          <span className={`daily-badge tabular-nums tone-${progressTone}`}>
+            {formatRubles(summary.dailyAllowance)}/день · {summary.remainingDays} дн.
           </span>
         </div>
 
@@ -116,7 +127,9 @@ export function DashboardScreen({
         </div>
 
         <div className="row space-between">
-          <span className="body-muted">Лимит: {formatRubles(settings.monthlyLimit)}</span>
+          <span className="body-muted tabular-nums">
+            Лимит: {formatRubles(settings.monthlyLimit)}
+          </span>
           <span className={`tabular-nums tone-text-${progressTone}`}>
             {summary.remainingLimit >= 0
               ? `Остаток: ${formatRubles(summary.remainingLimit)}`
@@ -137,9 +150,8 @@ export function DashboardScreen({
           <div className="chips-wrap">
             {summary.byCategory.map((item) => (
               <div key={item.categoryId} className="md-stat-chip">
-                <span>
-                  {item.icon} {item.label}
-                </span>
+                <CategoryIcon categoryId={item.categoryId} size={18} />
+                <span>{item.label}</span>
                 <strong className="tabular-nums">{formatRubles(item.total)}</strong>
               </div>
             ))}
@@ -165,21 +177,29 @@ export function DashboardScreen({
         <h2 className="section-title">Последние траты</h2>
         <div className="md-expressive-card">
           {transactions.length === 0 ? (
-            <p className="body-muted">Трат за выбранный период пока нет.</p>
+            <p className="body-muted">Пока нет трат</p>
           ) : (
             <ul className="tx-list">
               {transactions.map((tx) => {
                 const cat = categoryMap.get(tx.category);
+                const categoryLabel = cat?.label ?? tx.category;
+                const trimmedMerchant = tx.merchant.trim();
+                const hasMerchant = trimmedMerchant.length > 0;
+                const title = hasMerchant ? trimmedMerchant : categoryLabel;
                 const authorName =
                   settings.memberNames?.[String(tx.author_tg_id)]?.trim() ||
                   `Участник ${tx.author_tg_id}`;
                 const isConfirming = confirmDeleteId === tx.id;
+                const metaText = hasMerchant
+                  ? `${categoryLabel} · ${authorName} · ${formatShortDate(tx.spentAt)}`
+                  : `${authorName} · ${formatShortDate(tx.spentAt)}`;
 
                 return (
                   <li key={tx.id} className="tx-row">
                     <div className="row space-between">
                       <span className="tx-merchant">
-                        {cat?.icon ?? '📦'} {tx.merchant}
+                        <CategoryIcon categoryId={tx.category} size={18} />
+                        <span>{title}</span>
                       </span>
                       <strong className="tx-amount tabular-nums">
                         {formatRubles(tx.amount)}
@@ -187,9 +207,7 @@ export function DashboardScreen({
                     </div>
 
                     <div className="row space-between">
-                      <span className="tx-meta">
-                        {cat?.label ?? tx.category} · {authorName} · {formatShortDate(tx.spentAt)}
-                      </span>
+                      <span className="tx-meta">{metaText}</span>
 
                       {isConfirming ? (
                         <div className="row">
@@ -251,7 +269,7 @@ export function DashboardScreen({
           }}
           disabled={busy}
         >
-          <span aria-hidden="true">+</span>
+          <PlusIcon size={20} />
           <span>Новая трата</span>
         </button>
       </div>

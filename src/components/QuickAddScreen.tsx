@@ -6,6 +6,8 @@ import type {
   DecryptedTransaction,
   TransactionPayload,
 } from '../types/budget';
+import { CategoryIcon } from './CategoryIcon';
+import { ArrowBackIcon } from './UiIcons';
 
 interface QuickAddScreenProps {
   categories: BudgetCategory[];
@@ -77,12 +79,6 @@ export function QuickAddScreen({
     }
 
     const trimmedMerchant = merchant.trim();
-    if (trimmedMerchant.length === 0) {
-      setError('Укажите магазин или назначение траты');
-      triggerHapticNotification('error');
-      return;
-    }
-
     const trimmedNote = note.trim();
     const payload: TransactionPayload = {
       amount: kopecks,
@@ -105,20 +101,21 @@ export function QuickAddScreen({
 
   return (
     <section className="screen quick-add-screen">
-      <header className="top-bar">
+      <header className="inner-top-bar">
         <button
           type="button"
-          className="md-tonal-pill-btn"
+          className="md-icon-btn"
+          aria-label="Назад"
           onClick={() => {
             triggerHapticImpact('light');
             onBack();
           }}
           disabled={busy}
         >
-          Назад
+          <ArrowBackIcon size={20} />
         </button>
-        <h1 className="top-bar-title">Новая трата</h1>
-        <span aria-hidden="true" className="top-bar-spacer" />
+        <h1 className="inner-top-title">Новая трата</h1>
+        <span aria-hidden="true" className="inner-top-spacer" />
       </header>
 
       <form className="quick-add-form" onSubmit={handleFormSubmit}>
@@ -146,7 +143,7 @@ export function QuickAddScreen({
                   }}
                   disabled={busy}
                 >
-                  <span>{cat.icon}</span>
+                  <CategoryIcon categoryId={cat.id} size={18} />
                   <span>{cat.label}</span>
                 </button>
               );
@@ -158,7 +155,7 @@ export function QuickAddScreen({
             type="text"
             value={merchant}
             onChange={(event) => setMerchant(event.target.value)}
-            placeholder="Магазин (например, Пятерочка)"
+            placeholder="Магазин"
             aria-label="Магазин"
             disabled={busy}
           />
@@ -187,25 +184,27 @@ export function QuickAddScreen({
             type="text"
             value={note}
             onChange={(event) => setNote(event.target.value)}
-            placeholder="Заметка (опционально)"
+            placeholder="Заметка"
             aria-label="Заметка"
             disabled={busy}
           />
         </div>
 
-        {error && (
-          <p className="md-error-banner" role="alert">
-            {error}
-          </p>
-        )}
-
         <div className="quick-bottom-dock">
+          <div className="quick-status-slot" aria-live="polite">
+            {error && (
+              <span className="quick-inline-error" role="alert">
+                {error}
+              </span>
+            )}
+          </div>
+
           <div className="keypad-grid" role="group" aria-label="Цифровая клавиатура">
             {KEYPAD_KEYS.map((key) => (
               <button
                 key={key}
                 type="button"
-                className="md-keypad-btn"
+                className="md-keypad-btn tabular-nums"
                 onClick={() => handleKeypadPress(key)}
                 disabled={busy}
               >
@@ -215,7 +214,7 @@ export function QuickAddScreen({
           </div>
 
           <button type="submit" className="md-filled-btn" disabled={busy}>
-            {busy ? 'Шифруем и сохраняем...' : 'Сохранить трату'}
+            {busy ? 'Сохраняем...' : 'Сохранить'}
           </button>
         </div>
       </form>
