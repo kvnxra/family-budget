@@ -4,6 +4,7 @@ import { triggerHapticImpact } from '../lib/telegram';
 import type { BudgetSettingsPayload, DecryptedTransaction } from '../types/budget';
 import { CategoryIcon } from './CategoryIcon';
 import { ExpressiveBackdrop } from './ExpressiveBackdrop';
+import { ExpressiveLoader } from './ExpressiveLoader';
 import { CloseIcon, PlusIcon, RefreshIcon, SettingsIcon } from './UiIcons';
 
 interface DashboardScreenProps {
@@ -82,11 +83,7 @@ export function DashboardScreen({
         <header className="top-bar">
           <div className="row">
             <h1 className="top-bar-title">{formatMonthHeading(now)}</h1>
-            {isSyncing && (
-              <span className="sync-pill" aria-live="polite">
-                Синхронизация
-              </span>
-            )}
+            {isSyncing && <ExpressiveLoader size="sm" label="Синхронизация" />}
           </div>
           <div className="row">
             <button

@@ -8,17 +8,16 @@ import {
   listTransactions,
   putSettings,
 } from '../lib/api';
-import { DecryptionError, decryptPayload, deriveKey, encryptPayload } from '../lib/crypto';
+import { DecryptionError, decryptPayload, encryptPayload } from '../lib/crypto';
 import {
-  clearEncryptedSnapshot,
   clearVaultKey,
   loadEncryptedSnapshot,
   loadVaultKey,
   saveEncryptedSnapshot,
-  saveVaultKey,
   type EncryptedSnapshot,
 } from '../lib/keystore';
 import { initTelegramWebApp, triggerHapticNotification } from '../lib/telegram';
+import { syncVaultWithRecovery } from '../lib/vault-sync';
 import type {
   ApiTransactionRecord,
   BudgetCategory,
@@ -158,6 +157,7 @@ export function useBudget(): UseBudgetResult {
       initTelegramWebApp();
 
       let renderedFromCache = false;
+      let activeSavedKey = null;
 
       try {
         const [saved, cachedSnapshot] = await Promise.all([
@@ -167,6 +167,8 @@ export function useBudget(): UseBudgetResult {
         if (cancelled) {
           return;
         }
+
+        activeSavedKey = saved;
 
         if (saved && cachedSnapshot && saved.salt === cachedSnapshot.kdfSalt) {
           try {
@@ -184,55 +186,29 @@ export function useBudget(): UseBudgetResult {
             renderedFromCache = true;
           } catch (cacheError) {
             if (cacheError instanceof DecryptionError) {
-              await clearEncryptedSnapshot();
+              await clearVaultKey();
+              activeSavedKey = null;
             }
           }
         }
 
-        const vault = await getVault();
+        const initialVault = await getVault();
         if (cancelled) {
           return;
         }
 
-        if (!vault.kdfSalt || !vault.vaultKey) {
-          throw new Error('Сервер не вернул параметры ключа хранилища');
-        }
-
-        let activeKey: CryptoKey;
-        if (saved && saved.salt === vault.kdfSalt) {
-          activeKey = saved.key;
-        } else {
-          activeKey = await deriveKey(vault.vaultKey, vault.kdfSalt);
-          await saveVaultKey(activeKey, vault.kdfSalt);
-        }
+        const synced = await syncVaultWithRecovery({
+          savedKey: activeSavedKey,
+          initialVault,
+          fetchServerData: fetchAndDecryptAll,
+        });
 
         if (cancelled) {
           return;
         }
 
-        kdfSaltRef.current = vault.kdfSalt;
-
-        let synced: {
-          nextSettings: BudgetSettingsPayload;
-          decryptedTransactions: DecryptedTransaction[];
-        };
-        try {
-          synced = await fetchAndDecryptAll(activeKey, vault.kdfSalt);
-        } catch (error) {
-          if (error instanceof DecryptionError && saved && saved.salt === vault.kdfSalt) {
-            activeKey = await deriveKey(vault.vaultKey, vault.kdfSalt);
-            await saveVaultKey(activeKey, vault.kdfSalt);
-            synced = await fetchAndDecryptAll(activeKey, vault.kdfSalt);
-          } else {
-            throw error;
-          }
-        }
-
-        if (cancelled) {
-          return;
-        }
-
-        vaultKeyRef.current = activeKey;
+        vaultKeyRef.current = synced.key;
+        kdfSaltRef.current = synced.kdfSalt;
         setSettings(synced.nextSettings);
         setTransactions(synced.decryptedTransactions);
         setIsSyncing(false);
@@ -379,7 +355,7 @@ export function useBudget(): UseBudgetResult {
         vaultKeyRef.current = null;
         snapshotRef.current = null;
         setStatus('error');
-        setErrorMessage('Ключ больше не подходит к данным');
+        setErrorMessage('Не удалось расшифровать данные семейным ключом');
         return;
       }
       if (error instanceof ApiError && error.status === 403) {

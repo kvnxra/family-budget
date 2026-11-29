@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { DashboardScreen } from './components/DashboardScreen';
+import { ExpressiveLoader } from './components/ExpressiveLoader';
 import { QuickAddScreen } from './components/QuickAddScreen';
 import { SettingsScreen } from './components/SettingsScreen';
 import { useBudget } from './hooks/useBudget';
+import { clearVaultKey } from './lib/keystore';
 import { triggerHapticImpact } from './lib/telegram';
 import {
   applyTheme,
@@ -58,12 +60,19 @@ export default function App() {
     setActiveTab('dashboard');
   }
 
+  async function handleClearCacheAndRetry() {
+    triggerHapticImpact('light');
+    setShowLoadingRetry(false);
+    await clearVaultKey();
+    budget.retryBootstrap();
+  }
+
   return (
     <main className="app-shell">
       {budget.status === 'loading' && (
         <section className="screen status-screen">
           <div className="md-expressive-card loading-card">
-            <div className="md-spinner" aria-hidden="true" />
+            <ExpressiveLoader size="lg" />
             <h1 className="headline-title">Семейный бюджет</h1>
             <p className="body-muted">Подключаемся к зашифрованному хранилищу...</p>
             {showLoadingRetry && (
@@ -101,17 +110,26 @@ export default function App() {
             <p className="md-error-banner">
               {budget.errorMessage ?? 'Не удалось связаться с сервером'}
             </p>
-            <button
-              type="button"
-              className="md-filled-btn"
-              onClick={() => {
-                triggerHapticImpact('light');
-                setShowLoadingRetry(false);
-                budget.retryBootstrap();
-              }}
-            >
-              Повторить
-            </button>
+            <div className="stack-sm">
+              <button
+                type="button"
+                className="md-filled-btn"
+                onClick={() => {
+                  triggerHapticImpact('light');
+                  setShowLoadingRetry(false);
+                  budget.retryBootstrap();
+                }}
+              >
+                Повторить
+              </button>
+              <button
+                type="button"
+                className="md-outlined-btn"
+                onClick={() => void handleClearCacheAndRetry()}
+              >
+                Очистить кеш устройства
+              </button>
+            </div>
           </div>
         </section>
       )}

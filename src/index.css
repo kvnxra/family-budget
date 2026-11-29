@@ -182,13 +182,38 @@ button:disabled {
   padding: 28px 20px;
 }
 
-.md-spinner {
-  width: 34px;
-  height: 34px;
+.md-expressive-loader {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--md-sys-color-primary);
+}
+
+.md-expressive-loader.is-contained {
   border-radius: var(--md-sys-shape-corner-full);
-  border: 3px solid var(--md-sys-color-surface-container-highest);
-  border-top-color: var(--md-sys-color-primary);
-  animation: md-spin 0.85s linear infinite;
+  background-color: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+
+.md-expressive-loader-svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+@keyframes md-reduced-pulse {
+  0%,
+  100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .md-expressive-loader-svg {
+    animation: md-reduced-pulse 2.4s ease-in-out infinite;
+  }
 }
 
 .is-spinning {
@@ -522,6 +547,20 @@ button.md-icon-btn:active:not(:disabled) {
 .md-tonal-pill-btn.is-active {
   background-color: var(--md-sys-color-surface-container-highest);
   color: var(--md-sys-color-primary);
+}
+
+.md-outlined-btn {
+  width: 100%;
+  min-height: 50px;
+  padding: 12px 20px;
+  border-radius: var(--md-sys-shape-corner-full);
+  background-color: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface);
+  font-size: var(--md-sys-typescale-label-large-size);
+  font-weight: var(--md-sys-typescale-label-large-weight);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .md-outlined-pill-btn {

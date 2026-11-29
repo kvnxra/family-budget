@@ -6,6 +6,7 @@ import type { BudgetSettingsPayload, DecryptedTransaction } from '../types/budge
 import { CategoryIcon } from './CategoryIcon';
 import { DashboardScreen } from './DashboardScreen';
 import { ExpressiveBackdrop } from './ExpressiveBackdrop';
+import { ExpressiveLoader } from './ExpressiveLoader';
 import { ExpressiveQrCode } from './ExpressiveQrCode';
 import { QuickAddScreen } from './QuickAddScreen';
 import { SettingsScreen } from './SettingsScreen';
@@ -55,8 +56,25 @@ describe('ExpressiveBackdrop', () => {
   });
 });
 
+describe('ExpressiveLoader', () => {
+  it('renders contained circular container and SVG cookie path for sm, md, lg sizes', () => {
+    const lgHtml = renderToStaticMarkup(<ExpressiveLoader size="lg" />);
+    expect(lgHtml).toContain('md-expressive-loader size-lg is-contained');
+    expect(lgHtml).toContain('width:64px;height:64px');
+    expect(lgHtml).toContain('role="status"');
+    expect(lgHtml).toContain('<svg');
+    expect(lgHtml).toContain('<path');
+    expect(lgHtml).toContain('fill="currentColor"');
+
+    const smHtml = renderToStaticMarkup(<ExpressiveLoader size="sm" label="Синхронизация" />);
+    expect(smHtml).toContain('md-expressive-loader size-sm is-contained');
+    expect(smHtml).toContain('width:20px;height:20px');
+    expect(smHtml).toContain('aria-label="Синхронизация"');
+  });
+});
+
 describe('DashboardScreen', () => {
-  it('renders clean empty state without daily badge, with gear icon, sync indicator, and backdrop', () => {
+  it('renders clean empty state without daily badge, with gear icon, sync loader, and backdrop', () => {
     const html = renderToStaticMarkup(
       <DashboardScreen
         transactions={[]}
@@ -77,7 +95,8 @@ describe('DashboardScreen', () => {
     expect(html).toContain('Лимит:');
     expect(html).toContain('Остаток:');
     expect(html).toContain('Пока нет трат');
-    expect(html).toContain('Синхронизация');
+    expect(html).toContain('aria-label="Синхронизация"');
+    expect(html).toContain('md-expressive-loader size-sm is-contained');
     expect(html).toContain('expressive-backdrop-card');
     expect(html).toContain('expressive-backdrop-screen');
     expect(html).toContain('aria-label="Обновить данные"');

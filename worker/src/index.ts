@@ -252,7 +252,8 @@ async function handleGetVault(
   corsHeaders: Headers,
   nowSeconds?: number,
 ): Promise<Response> {
-  if (!env.VAULT_KEY || env.VAULT_KEY.length === 0) {
+  const vaultKey = env.VAULT_KEY?.trim();
+  if (!vaultKey) {
     throw new HttpError(500, 'VAULT_KEY is not configured');
   }
 
@@ -280,7 +281,7 @@ async function handleGetVault(
   }
 
   return jsonResponse(
-    { initialized: true, kdfSalt: row.value, vaultKey: env.VAULT_KEY },
+    { initialized: true, kdfSalt: row.value, vaultKey },
     200,
     corsHeaders,
   );
